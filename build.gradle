@@ -1,0 +1,48 @@
+buildscript {
+    repositories {
+        mavenCentral()
+        maven { url = "https://maven.minecraftforge.net/" }
+    }
+    dependencies {
+        classpath 'com.anatawa12.forge:ForgeGradle:1.2-1.0.+'
+    }
+}
+
+apply plugin: 'forge'
+
+version = "1"
+group = "com.garden.weather"
+archivesBaseName = "ExtraWeather-1.7.10"
+
+tasks.withType(JavaCompile) {
+    options.encoding = 'UTF-8'
+    sourceCompatibility = '1.8'
+    targetCompatibility = '1.8'
+}
+
+minecraft {
+    version = "1.7.10-10.13.4.1614-1.7.10"
+    runDir = "run"
+}
+
+repositories {
+    flatDir { dirs 'libs' }
+}
+
+dependencies {
+    // Компиляция против смежных модов сборки Ariamis; в рантайме необязательны.
+    compile fileTree(dir: 'libs', include: '*.jar')
+}
+
+def extraWeatherCorePlugin = 'com.garden.weather.core.ExtraWeatherLoadingPlugin'
+runClient.jvmArgs "-Dfml.coreMods.load=$extraWeatherCorePlugin", "-noverify"
+runServer.jvmArgs "-Dfml.coreMods.load=$extraWeatherCorePlugin", "-noverify"
+
+jar {
+    manifest {
+        attributes(
+                'FMLCorePlugin': extraWeatherCorePlugin,
+                'FMLCorePluginContainsFMLMod': 'true'
+        )
+    }
+}

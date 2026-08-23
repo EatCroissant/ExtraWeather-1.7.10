@@ -1,0 +1,14 @@
+[
+{
+  "modid": "particlerain",
+  "name": "ExtraWeather",
+  "description": "Particle-based weather: rain, snow, ripples, streaks, dust storms, fog. Backport of the 1.20.1 mod to 1.7.10.",
+  "version": "1",
+  "mcversion": "1.7.10",
+  "authorList": ["leclowndu93150 (original)", "Ariamis backport"],
+  "credits": "Original ExtraWeather mod by leclowndu93150",
+  "logoFile": "assets/particlerain/icon.png",
+  "url": "",
+  "useMetadata": false
+}
+]
