@@ -33,9 +33,13 @@ public final class SandstormVeilFX extends WeatherParticle {
     private final float rollSpeed;
 
     public SandstormVeilFX(World world, double x, double y, double z) {
-        super(world, x, y, z, 1.20f + world.rand.nextFloat() * 1.10f);
+        // The dithered fog mask is intentionally soft, so the airborne layer
+        // needs a larger footprint than a normal dust mote to remain visible.
+        super(world, x, y, z, 2.00f + world.rand.nextFloat() * 1.50f);
         this.particleMaxAge = 70 + world.rand.nextInt(50);
-        this.targetAlpha = 0.07f + world.rand.nextFloat() * 0.05f;
+        float sun = world.getSunBrightness(1.0f);
+        float density = world.isThundering() ? 1.0f : (sun > 0.55f ? 0.55f : 0.80f);
+        this.targetAlpha = (0.15f + world.rand.nextFloat() * 0.08f) * density;
         this.motionY = (world.rand.nextDouble() - 0.5) * 0.01;
         float[] wind = WindField.wind(x, z, (float) (ModConfig.Sand.windStrength
                 * ModConfig.Sand.windMultiplier * 0.70));
@@ -56,7 +60,7 @@ public final class SandstormVeilFX extends WeatherParticle {
         double dx = this.posX - ClientCamera.x;
         double dy = this.posY - ClientCamera.y;
         double dz = this.posZ - ClientCamera.z;
-        double radius = Math.max(96.0, ModConfig.particleRadius * 4.0);
+        double radius = Math.max(64.0, ModConfig.particleRadius * 2.5);
         if (dx * dx + dy * dy + dz * dz > radius * radius) {
             this.fadingOut = true;
         }
@@ -65,9 +69,9 @@ public final class SandstormVeilFX extends WeatherParticle {
     @Override
     public void renderParticle(Tessellator tes, float partialTicks,
             float rotX, float rotXZ, float rotZ, float rotYZ, float rotXY) {
-        float t = distanceFactor(2.0f, Math.max(14.0f, ModConfig.particleRadius * 1.15f));
+        float t = distanceFactor(2.0f, Math.max(10.0f, ModConfig.particleRadius * 0.90f));
         float shade = lerp(0.96f, 0.34f, t);
-        float alphaMul = lerp(0.88f, 0.32f, t);
+        float alphaMul = lerp(0.96f, 0.55f, t);
         float sizeMul = lerp(1.14f, 0.92f, t);
         float red = this.particleRed;
         float green = this.particleGreen;

@@ -47,8 +47,10 @@ public final class SandFogFX extends WeatherParticle implements FogMarker {
         // A finite lifetime lets the emitter replace stale layers after the
         // player moves instead of exhausting the fog budget permanently.
         this.particleMaxAge = grounded ? 30000 : 240;
-        this.targetAlpha = grounded ? 0.24f
-                : 0.14f + world.rand.nextFloat() * 0.16f;
+        float sun = world.getSunBrightness(1.0f);
+        float density = world.isThundering() ? 1.0f : (sun > 0.55f ? 0.55f : 0.80f);
+        this.targetAlpha = (grounded ? 0.24f
+                : 0.14f + world.rand.nextFloat() * 0.16f) * density;
         float[] wind = WindField.wind(x, z, (float) (ModConfig.Sand.windStrength
                 * ModConfig.Sand.windMultiplier));
         this.motionX = wind[0];

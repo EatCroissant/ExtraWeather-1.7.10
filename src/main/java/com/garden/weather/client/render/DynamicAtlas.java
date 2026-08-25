@@ -16,6 +16,7 @@ import java.awt.image.BufferedImage;
 import java.io.InputStream;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Random;
 import javax.imageio.ImageIO;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
@@ -51,7 +52,7 @@ public final class DynamicAtlas {
                 put(g, "dust", normalizeDust(load("textures/particle/dust.png")));
                 put(g, "fog", normalizeAlphaSprite(load("textures/particle/fog_dithered.png")));
                 put(g, "ground_fog", normalizeAlphaSprite(load("textures/particle/ground_fog.png")));
-                put(g, "streak", load("textures/particle/streak.png"));
+                putRainFrames(g, load("textures/particle/streak.png"));
                 putDropFrames(g);
                 // weather_snow.png — вертикальная лента 16×256: шестнадцать тайлов 16×16
                 BufferedImage snow = load("textures/blocks/weather_snow.png");
@@ -124,6 +125,33 @@ public final class DynamicAtlas {
             }
         }
         return result;
+    }
+
+    /** Build lightly dithered streak variants so rain is not a solid repeated line. */
+    private static void putRainFrames(Graphics2D g, BufferedImage source) {
+        put(g, "streak", source);
+        Random random = new Random(0x5241494EL);
+        for (int variant = 0; variant < 8; variant++) {
+            BufferedImage frame = new BufferedImage(source.getWidth(), source.getHeight(),
+                    BufferedImage.TYPE_INT_ARGB);
+            for (int y = 0; y < source.getHeight(); y++) {
+                for (int x = 0; x < source.getWidth(); x++) {
+                    int pixel = source.getRGB(x, y);
+                    int alpha = (pixel >>> 24) & 0xFF;
+                    if (alpha > 0) {
+                        // Random transparent grains break up overlapping drops
+                        // while retaining the main silhouette of the streak.
+                        if (random.nextFloat() < 0.16f) {
+                            alpha = 0;
+                        } else {
+                            alpha = Math.round(alpha * (0.62f + random.nextFloat() * 0.38f));
+                        }
+                    }
+                    frame.setRGB(x, y, (pixel & 0x00FFFFFF) | (alpha << 24));
+                }
+            }
+            put(g, "streak" + variant, frame);
+        }
     }
 
 

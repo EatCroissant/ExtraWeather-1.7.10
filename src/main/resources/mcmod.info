@@ -2,7 +2,7 @@
 {
   "modid": "particlerain",
   "name": "ExtraWeather",
-  "description": "Particle-based weather: rain, snow, ripples, streaks, dust storms, fog. Backport of the 1.20.1 mod to 1.7.10.",
+  "description": "Localized biome weather for Minecraft 1.7.10: rain, snow, desert sandstorms, airborne dust, fog, ripples and custom water splashes.",
   "version": "1",
   "mcversion": "1.7.10",
   "authorList": ["leclowndu93150 (original)", "Ariamis backport"],

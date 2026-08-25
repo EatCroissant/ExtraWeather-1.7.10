@@ -46,13 +46,16 @@ import cpw.mods.fml.relauncher.SideOnly;
 public final class DesertWeatherSpawner {
     private static final Random RANDOM = new Random();
 
-    private static final int MAX_SURFACE_ATTEMPTS = 72;
+    private static final int MAX_SURFACE_ATTEMPTS = 120;
     private static final int SURFACE_HAZE_PER_TICK = 6;
     private static final int VEIL_PER_TICK = 9;
     private static final double FEEDER_FRACTION = 0.38;
 
     private static int hazePhase;
     private static int veilPhase;
+    private static boolean hasLastPosition;
+    private static double lastX;
+    private static double lastZ;
 
     public static boolean isActive(WorldClient level, Entity entity) {
         return level != null && entity != null
@@ -73,6 +76,16 @@ public final class DesertWeatherSpawner {
         float radius = Math.max(10.0f, ModConfig.particleRadius);
         WindBasis wind = windBasis(entity);
 
+        double moveX = hasLastPosition ? entity.posX - lastX : 0.0;
+        double moveZ = hasLastPosition ? entity.posZ - lastZ : 0.0;
+        lastX = entity.posX;
+        lastZ = entity.posZ;
+        hasLastPosition = true;
+        double againstWind = wind.speed > 0.0001 ? Math.max(0.0,
+                -(moveX * wind.dirX + moveZ * wind.dirZ)) : 0.0;
+        int movementBoost = (int) Math.ceil(againstWind * 24.0);
+        attempts = Math.min(MAX_SURFACE_ATTEMPTS, attempts + movementBoost);
+
         int feederCount = Math.max(6, (int) Math.round(attempts * FEEDER_FRACTION));
         int localCount = Math.max(1, attempts - feederCount);
 
@@ -82,11 +95,12 @@ public final class DesertWeatherSpawner {
             double angle = Math.PI * 2.0
                     * (i + RANDOM.nextDouble()) / Math.max(1, localCount);
             double distance = 0.75 + biasTowardsPlayer(radius, 1.72);
-            double x = entity.posX + Math.cos(angle) * distance;
-            double z = entity.posZ + Math.sin(angle) * distance;
+            double targetX = entity.posX + Math.cos(angle) * distance;
+            double targetZ = entity.posZ + Math.sin(angle) * distance;
+            SpawnPoint source = sourcePoint(targetX, targetZ, wind, 28.0);
             float nearFactor = 1.0f - (float) Math.min(1.0,
                     distance / Math.max(1.0, radius));
-            spawnSurface(level, x, z, nearFactor);
+            spawnSurface(level, source.x, source.z, nearFactor);
         }
 
         // Wind-compensated feeder. The origin is placed upstream by the
@@ -102,6 +116,10 @@ public final class DesertWeatherSpawner {
             spawnGroundHaze(level, entity, radius, wind);
             spawnVeil(level, entity, radius, wind);
         }
+    }
+
+    public static void resetPositionTracking() {
+        hasLastPosition = false;
     }
 
     private static void spawnSurface(WorldClient level, double x, double z, float nearFactor) {
@@ -228,6 +246,15 @@ public final class DesertWeatherSpawner {
         double x = entity.posX + wind.dirX * along + wind.sideX * lateral;
         double z = entity.posZ + wind.dirZ * along + wind.sideZ * lateral;
         return new SpawnPoint(x, z);
+    }
+
+    /** Place a local sample upstream so it arrives at the chosen target area. */
+    private static SpawnPoint sourcePoint(double targetX, double targetZ,
+            WindBasis wind, double expectedTicks) {
+        double travel = wind.speed * expectedTicks
+                * (0.75 + RANDOM.nextDouble() * 0.50);
+        return new SpawnPoint(targetX - wind.dirX * travel,
+                targetZ - wind.dirZ * travel);
     }
 
     private static WindBasis windBasis(Entity entity) {

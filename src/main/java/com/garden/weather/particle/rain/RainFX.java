@@ -10,7 +10,6 @@ import com.garden.weather.particle.snow.*;
 import com.garden.weather.particle.water.*;
 
 import com.garden.weather.ModConfig;
-import com.garden.weather.ExtraWeather;
 import com.garden.weather.client.effects.ClientStuff;
 import com.garden.weather.client.render.DynamicAtlas;
 import com.garden.weather.client.effects.ParticleManager;
@@ -40,7 +39,9 @@ public class RainFX extends WeatherParticle {
         this.targetAlpha = ModConfig.Rain.opacity / 100.0f;
         // полоса дождя рисуется кадром "streak" из динамического атласа:
         // лента weather_rain.png 16x256 без .mcmeta не сшивается в атлас блоков 1.7.10
-        this.setUv(DynamicAtlas.frame("streak"));
+        String frame = ModConfig.Rain.grainTransparency
+                ? "streak" + world.rand.nextInt(8) : "streak";
+        this.setUv(DynamicAtlas.frame(frame));
         boolean storm = world.isThundering();
         // модуль как в 1.20-оригинале (gravity × windStrength), направление —
         // из локального поля ветра: согласованное по всей области вокруг игрока
@@ -136,7 +137,6 @@ public class RainFX extends WeatherParticle {
         if (liquid && ModConfig.doRippleParticles) {
             int n = Math.max(1, Math.min(4, ModConfig.Rain.splashDensity));
             for (int i = 0; i < n; i++) {
-                if (ExtraWeather.particleCount >= ModConfig.maxParticleAmount) break;
                 ParticleManager.add(new RippleFX(this.worldObj,
                         this.posX + this.rand.nextDouble() * 0.55 - 0.275,
                         impactY + 0.005,

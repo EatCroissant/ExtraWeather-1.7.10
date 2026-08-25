@@ -37,11 +37,16 @@ public final class WeatherParticleSpawner {
     private static final int NONE = 0;
     private static final int RAIN = 1;
     private static final int SNOW = 2;
+    private static final int SAND = 3;
     private static final Random RAND = new Random();
     private static boolean loggedFirstSpawn;
     private static boolean hasLastPosition;
     private static double lastX;
     private static double lastZ;
+    private static PointCache pointCache;
+    private static double coverageRemainder;
+    private static WorldClient cachedWorld;
+    private static int lastLocalCategory = -1;
 
     public static void update() {
         update(true);
@@ -58,10 +63,31 @@ public final class WeatherParticleSpawner {
         if (level == null || entity == null) return;
         if (!level.isRaining() && !ModConfig.alwaysRaining) return;
 
+        if (cachedWorld != level) {
+            cachedWorld = level;
+            pointCache = null;
+            coverageRemainder = 0.0;
+            lastLocalCategory = -1;
+        }
+        int localX = (int) Math.floor(entity.posX);
+        int localY = (int) Math.floor(entity.posY);
+        int localZ = (int) Math.floor(entity.posZ);
+        int localCategory = precipitation(level, localX, localY, localZ);
+        if (localCategory != lastLocalCategory) {
+            pointCache = null;
+            coverageRemainder = 0.0;
+            lastLocalCategory = localCategory;
+        }
+
         float strength = level.getRainStrength(1.0f);
         boolean storm = level.isThundering();
         int base = storm ? ModConfig.particleStormDensity : ModConfig.particleDensity;
-        int density = ModConfig.alwaysRaining ? base : (int) (base * strength);
+        BiomeGenBase localBiome = level.getBiomeGenForCoords(
+                (int) Math.floor(entity.posX), (int) Math.floor(entity.posZ));
+        float humidity = humidityFactor(localBiome);
+        int density = ModConfig.alwaysRaining
+                ? Math.max(1, Math.round(base * humidity))
+                : Math.max(0, Math.round(base * strength * humidity));
         double moved = hasLastPosition
                 ? Math.sqrt((entity.posX - lastX) * (entity.posX - lastX)
                         + (entity.posZ - lastZ) * (entity.posZ - lastZ))
@@ -70,21 +96,25 @@ public final class WeatherParticleSpawner {
         lastZ = entity.posZ;
         hasLastPosition = true;
         int movementBoost = Math.min(density, (int) Math.ceil(moved * 4.0));
-        int spawnCount = density + movementBoost;
         float radius = ModConfig.particleRadius;
+        PointCache cache = getPointCache(level, entity, (int) radius);
+        int requested = density + movementBoost;
+        double coverage = cache.weatherCoverage(allowSand);
+        double coveredRequests = requested * coverage + coverageRemainder;
+        int spawnCount = (int) Math.floor(coveredRequests);
+        coverageRemainder = coveredRequests - spawnCount;
 
-        int start = spawnCount > 0 ? RAND.nextInt(spawnCount) : 0;
         for (int pass = 0; pass < spawnCount; pass++) {
-            // Sample area, not a sphere: every horizontal direction gets the same share.
-            double angle = Math.PI * 2.0 * ((pass + start) % spawnCount + RAND.nextDouble()) / spawnCount;
-            double distance = radius * Math.sqrt(RAND.nextDouble());
-            double x = entity.posX + Math.cos(angle) * distance;
-            double z = entity.posZ + Math.sin(angle) * distance;
+            int category = cache.randomCategory(RAND, allowSand);
+            int packed = cache.randomPoint(RAND, category);
+            if (packed == Integer.MIN_VALUE) continue;
+            double x = entity.posX + cache.offsetX(packed);
+            double z = entity.posZ + cache.offsetZ(packed);
 
             // Sample a vertical band around the player. Do not lift points to
             // terrain + 2: that creates a visible horizontal wall over mountains.
             double y = entity.posY - 4.0 + RAND.nextDouble() * 16.0;
-            spawnParticle(level, x, y, z, allowSand);
+            spawnParticle(level, x, y, z, category, allowSand);
         }
 
         // Desert haze is a separate horizontal volume. The generic fog
@@ -98,33 +128,37 @@ public final class WeatherParticleSpawner {
 
     public static void resetPositionTracking() {
         hasLastPosition = false;
+        pointCache = null;
+        coverageRemainder = 0.0;
+        cachedWorld = null;
+        lastLocalCategory = -1;
     }
 
     private static void spawnParticle(WorldClient level, double x, double y, double z,
-            boolean allowSand) {
+            int precipitation, boolean allowSand) {
         if (!ModConfig.spawnAboveClouds && y > ModConfig.cloudHeight) {
             y = ModConfig.cloudHeight;
         }
+        if (!level.blockExists((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z))) {
+            return;
+        }
 
-        int precipitation = precipitation(level, (int) x, (int) y, (int) z);
-        boolean desertSand = doesThisBlockHaveDustBlowing(level, (int) x, (int) y, (int) z);
-        if (!desertSand && ModConfig.doFogParticles && ExtraWeather.canSpawnFog()
+        boolean desertSand = precipitation == SAND;
+        if (allowSand && precipitation != SAND && ModConfig.doFogParticles
+                && ExtraWeather.canSpawnFog()
                 && level.rand.nextFloat() < ModConfig.Fog.density / 100.0f) {
             ParticleManager.add(new FogFX(level, x, y, z));
         }
         double[] corrected = compensateSpawn(level, x, y, z, precipitation);
         x = corrected[0];
         z = corrected[1];
+        if (!level.blockExists((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z))) {
+            return;
+        }
 
         // Wind compensation must not move a particle into another weather
         // category. At biome borders the source and final coordinates can
         // disagree, so validate the final spawn position before construction.
-        int correctedPrecipitation = precipitation(level, (int) x, (int) y, (int) z);
-        boolean correctedDesertSand = doesThisBlockHaveDustBlowing(
-                level, (int) x, (int) y, (int) z);
-        if (precipitation != correctedPrecipitation || desertSand != correctedDesertSand) {
-            return;
-        }
         if (precipitation == RAIN) {
             if (ModConfig.doGroundFogParticles && ExtraWeather.canSpawnFog()
                     && ExtraWeather.fogCount < ModConfig.GroundFog.density) {
@@ -145,7 +179,7 @@ public final class WeatherParticleSpawner {
                 }
             }
             if (ModConfig.doRainParticles && ExtraWeather.canSpawnRain()
-                    && level.rand.nextFloat() < ModConfig.Rain.density / 100.0f) {
+                    && level.rand.nextFloat() < ModConfig.Rain.density / 100.0f * 0.70f) {
                 RainFX fx = new RainFX(level, x, y, z);
                 ParticleManager.add(fx);
                 if (!loggedFirstSpawn && !fx.isDead) {
@@ -259,6 +293,12 @@ public final class WeatherParticleSpawner {
         return RAIN;
     }
 
+    /** Map biome rainfall to the documented 0.5..1.5 local density range. */
+    private static float humidityFactor(BiomeGenBase biome) {
+        if (biome == null) return 1.0f;
+        return Math.max(0.5f, Math.min(1.5f, 0.5f + biome.rainfall));
+    }
+
     public static boolean isSnowBiome(WorldClient level, int x, int y, int z) {
         BiomeGenBase biome = level.getBiomeGenForCoords(x, z);
         int surface = level.getPrecipitationHeight(x, z);
@@ -287,6 +327,117 @@ public final class WeatherParticleSpawner {
         // every hot biome such as savanna, beach, jungle, or mesa forests.
         return name.contains("desert") || name.contains("dune")
                 || name.contains("arid") || name.contains("xeric");
+    }
+
+    private static PointCache getPointCache(WorldClient level, Entity entity, int radius) {
+        int cx = (int) Math.floor(entity.posX);
+        int cz = (int) Math.floor(entity.posZ);
+        if (pointCache == null || !pointCache.matches(cx, cz, radius)) {
+            pointCache = new PointCache(level, cx, cz, radius);
+        }
+        return pointCache;
+    }
+
+    /** Compact biome classification cache for the current horizontal area. */
+    private static final class PointCache {
+        private final int centerX;
+        private final int centerZ;
+        private final int radius;
+        private final WorldClient world;
+        private final short[] rain;
+        private final short[] snow;
+        private final short[] sand;
+        private final int sampledPoints;
+
+        PointCache(WorldClient level, int centerX, int centerZ, int radius) {
+            this.centerX = centerX;
+            this.centerZ = centerZ;
+            this.radius = radius;
+            this.world = level;
+            int side = radius * 2 + 1;
+            int maxPoints = side * side;
+            short[] rainWork = new short[maxPoints];
+            short[] snowWork = new short[maxPoints];
+            short[] sandWork = new short[maxPoints];
+            int rainSize = 0;
+            int snowSize = 0;
+            int sandSize = 0;
+            int sampled = 0;
+            for (int dz = -radius; dz <= radius; dz++) {
+                for (int dx = -radius; dx <= radius; dx++) {
+                    if (dx * dx + dz * dz > radius * radius) continue;
+                    int x = centerX + dx;
+                    int z = centerZ + dz;
+                    int surface = level.getPrecipitationHeight(x, z);
+                    if (!level.blockExists(x, Math.max(0, surface), z)) continue;
+                    sampled++;
+                    int category = classify(level, x, surface, z);
+                    short packed = (short) (((dx + radius) << 8) | (dz + radius));
+                    if (category == RAIN) rainWork[rainSize++] = packed;
+                    else if (category == SNOW) snowWork[snowSize++] = packed;
+                    else if (category == SAND) sandWork[sandSize++] = packed;
+                }
+            }
+            this.rain = trim(rainWork, rainSize);
+            this.snow = trim(snowWork, snowSize);
+            this.sand = trim(sandWork, sandSize);
+            this.sampledPoints = sampled;
+        }
+
+        boolean matches(int x, int z, int radius) {
+            return this.world == Minecraft.getMinecraft().theWorld
+                    && this.centerX == x && this.centerZ == z && this.radius == radius;
+        }
+
+        boolean hasWeather(boolean allowSand) {
+            return rain.length > 0 || snow.length > 0 || allowSand && sand.length > 0;
+        }
+
+        double weatherCoverage(boolean allowSand) {
+            if (sampledPoints == 0) return 0.0;
+            int weatherPoints = rain.length + snow.length;
+            if (allowSand) weatherPoints += sand.length;
+            return Math.min(1.0, (double) weatherPoints / sampledPoints);
+        }
+
+        int randomCategory(Random random, boolean allowSand) {
+            int total = rain.length + snow.length + (allowSand ? sand.length : 0);
+            if (total <= 0) return NONE;
+            int selected = random.nextInt(total);
+            if (selected < rain.length) return RAIN;
+            selected -= rain.length;
+            if (selected < snow.length) return SNOW;
+            if (allowSand && sand.length > 0) return SAND;
+            return NONE;
+        }
+
+        int randomPoint(Random random, int category) {
+            short[] points = category == RAIN ? rain : category == SNOW ? snow : sand;
+            if (points.length == 0) return Integer.MIN_VALUE;
+            return points[random.nextInt(points.length)] & 0xffff;
+        }
+
+        int offsetX(int packed) {
+            return ((packed >>> 8) & 0xff) - radius;
+        }
+
+        int offsetZ(int packed) {
+            return (packed & 0xff) - radius;
+        }
+
+        private static short[] trim(short[] source, int size) {
+            short[] result = new short[size];
+            System.arraycopy(source, 0, result, 0, size);
+            return result;
+        }
+
+        private static int classify(WorldClient level, int x, int y, int z) {
+            if (isSnowBiome(level, x, y, z)) return SNOW;
+            BiomeGenBase biome = level.getBiomeGenForCoords(x, z);
+            if (biome.canSpawnLightningBolt()) return RAIN;
+            if (doesThisBlockHaveDustBlowing(level, x, y, z)) return SAND;
+            return NONE;
+        }
     }
 
     private WeatherParticleSpawner() {}

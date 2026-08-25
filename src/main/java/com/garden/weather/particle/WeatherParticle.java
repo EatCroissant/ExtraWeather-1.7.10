@@ -184,6 +184,26 @@ public abstract class WeatherParticle extends EntityFX {
         return false;
     }
 
+    /** Fast second-stage cleanup for particles already marked for fading. */
+    public boolean shouldCullAfterFade() {
+        if (!this.fadingOut) return false;
+        double dx = this.posX - ClientCamera.x;
+        double dz = this.posZ - ClientCamera.z;
+        double radius = ModConfig.particleRadius + 4.0;
+        if (weatherKind() == WeatherKind.SAND) {
+            radius = Math.max(96.0, ModConfig.particleRadius * 4.0) + 4.0;
+        }
+        return dx * dx + dz * dz > radius * radius;
+    }
+
+    public boolean isDenseFogParticle() {
+        return weatherKind() == WeatherKind.FOG || weatherKind() == WeatherKind.SAND;
+    }
+
+    public int particleAgeValue() {
+        return this.particleAge;
+    }
+
     @Override
     public void setDead() {
         if (this.isDead) return;

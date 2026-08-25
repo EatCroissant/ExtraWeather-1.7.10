@@ -28,7 +28,9 @@ public final class DesertGroundFogFX extends GroundFogFX {
         super(world, x, y, z);
         this.particleMaxAge = 140;
         this.particleScale = 3.5f;
-        this.targetAlpha = 0.14f + world.rand.nextFloat() * 0.08f;
+        float sun = world.getSunBrightness(1.0f);
+        float density = world.isThundering() ? 1.0f : (sun > 0.55f ? 0.55f : 0.80f);
+        this.targetAlpha = (0.14f + world.rand.nextFloat() * 0.08f) * density;
 
         float[] wind = WindField.wind(x, z, (float) (ModConfig.Sand.windStrength
                 * ModConfig.Sand.windMultiplier * 0.55));

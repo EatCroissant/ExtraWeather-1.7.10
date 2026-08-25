@@ -4,6 +4,7 @@ import java.io.File;
 import net.minecraftforge.common.config.Configuration;
 
 public final class ModConfig {
+    private static Configuration configuration;
     // general
     public static int maxParticleAmount = 1500;
     public static int particleDensity = 100;
@@ -17,6 +18,7 @@ public final class ModConfig {
     public static int cloudHeight = 191;
     public static boolean alwaysRaining = false;
     public static boolean yLevelWindAdjustment = true;
+    public static boolean compactOptions = true;
 
     // toggles
     public static boolean doRainParticles = true;
@@ -41,6 +43,7 @@ public final class ModConfig {
         public static int opacity = 100;
         public static int splashDensity = 5;
         public static double size = 2.0;
+        public static boolean grainTransparency = true;
     }
 
     public static final class Snow {
@@ -95,6 +98,7 @@ public final class ModConfig {
 
     public static void load(File file) {
         Configuration cfg = new Configuration(file);
+        configuration = cfg;
         cfg.load();
         String c = "general";
         maxParticleAmount = cfg.get(c, "maxParticleAmount", maxParticleAmount).getInt();
@@ -109,6 +113,7 @@ public final class ModConfig {
         cloudHeight = cfg.get(c, "cloudHeight", cloudHeight).getInt();
         alwaysRaining = cfg.get(c, "alwaysRaining", alwaysRaining).getBoolean();
         yLevelWindAdjustment = cfg.get(c, "yLevelWindAdjustment", yLevelWindAdjustment).getBoolean();
+        compactOptions = cfg.get(c, "compactOptions", compactOptions).getBoolean();
 
         doRainParticles = cfg.get(c, "doRainParticles", doRainParticles).getBoolean();
         doSplashParticles = cfg.get(c, "doSplashParticles", doSplashParticles).getBoolean();
@@ -132,6 +137,7 @@ public final class ModConfig {
         Rain.opacity = clamp(cfg.get(c, "opacity", Rain.opacity).getInt(), 0, 100);
         Rain.splashDensity = cfg.get(c, "splashDensity", Rain.splashDensity).getInt();
         Rain.size = cfg.get(c, "size", Rain.size).getDouble();
+        Rain.grainTransparency = cfg.get(c, "grainTransparency", Rain.grainTransparency).getBoolean();
 
         c = "snow";
         Snow.density = cfg.get(c, "density", Snow.density).getInt();
@@ -174,6 +180,36 @@ public final class ModConfig {
         GroundFog.size = cfg.get(c, "size", GroundFog.size).getDouble();
 
         if (cfg.hasChanged()) cfg.save();
+    }
+
+    public static void save() {
+        if (configuration == null) return;
+        configuration.get("general", "particleRadius", particleRadius)
+                .set(particleRadius);
+        configuration.get("general", "maxParticleAmount", maxParticleAmount)
+                .set(maxParticleAmount);
+        configuration.get("general", "biomeTint", biomeTint).set(biomeTint);
+        configuration.get("general", "tintMix", tintMix).set(tintMix);
+        configuration.get("general", "compactOptions", compactOptions)
+                .set(compactOptions);
+        configuration.get("rain", "density", Rain.density).set(Rain.density);
+        configuration.get("rain", "grainTransparency", Rain.grainTransparency)
+                .set(Rain.grainTransparency);
+        configuration.get("rain", "opacity", Rain.opacity).set(Rain.opacity);
+        configuration.get("rain", "gravity", Rain.gravity).set(Rain.gravity);
+        configuration.get("rain", "splashDensity", Rain.splashDensity)
+                .set(Rain.splashDensity);
+        configuration.get("rain", "size", Rain.size).set(Rain.size);
+        configuration.get("snow", "density", Snow.density).set(Snow.density);
+        configuration.get("sand", "density", Sand.density).set(Sand.density);
+        configuration.get("sand", "windMultiplier", Sand.windMultiplier)
+                .set(Sand.windMultiplier);
+        configuration.get("fog", "density", Fog.density).set(Fog.density);
+        configuration.get("groundfog", "density", GroundFog.density)
+                .set(GroundFog.density);
+        configuration.get("groundfog", "size", GroundFog.size)
+                .set(GroundFog.size);
+        configuration.save();
     }
 
     private static int clamp(int v, int min, int max) {

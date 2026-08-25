@@ -12,8 +12,14 @@ import com.garden.weather.client.wind.*;
 
 import com.garden.weather.particle.WeatherParticle;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.particle.EntityFX;
 import net.minecraft.client.renderer.ActiveRenderInfo;
@@ -41,8 +47,11 @@ public class ParticleManager {
     private static int debugRenderedDynamic;
     private static int debugRenderedBlocks;
     private static boolean loggedRenderLive;
+    private static int densityCullTimer;
+    private static int debugAddedSinceProbe;
 
     public static void add(WeatherParticle fx) {
+        debugAddedSinceProbe++;
         if (ticking) {
             PENDING.add(fx);
         } else {
@@ -52,6 +61,58 @@ public class ParticleManager {
 
     public static int size() {
         return PARTICLES.size();
+    }
+
+    /** One cheap diagnostic pass used to compare particle pressure by wind sector. */
+    public static String debugSummary() {
+        int[] regions = new int[4];
+        int[] denseRegions = new int[4];
+        Map<String, Integer> types = new LinkedHashMap<String, Integer>();
+        float[] wind = WindField.wind(ClientCamera.x, ClientCamera.z,
+                (float) (com.garden.weather.ModConfig.Sand.windStrength
+                        * com.garden.weather.ModConfig.Sand.windMultiplier));
+        double windLength = Math.sqrt(wind[0] * wind[0] + wind[1] * wind[1]);
+        double dirX = windLength > 0.0001 ? wind[0] / windLength : 1.0;
+        double dirZ = windLength > 0.0001 ? wind[1] / windLength : 0.0;
+        double sideX = -dirZ;
+        double sideZ = dirX;
+        double radius = Math.max(16.0, com.garden.weather.ModConfig.particleRadius);
+        double radiusSq = radius * radius;
+
+        for (WeatherParticle fx : PARTICLES) {
+            if (fx.isDead) continue;
+            String name = fx.getClass().getSimpleName();
+            Integer previous = types.get(name);
+            types.put(name, previous == null ? 1 : previous + 1);
+            double dx = fx.posX - ClientCamera.x;
+            double dz = fx.posZ - ClientCamera.z;
+            if (dx * dx + dz * dz > radiusSq) continue;
+            int sector = region(dx, dz, dirX, dirZ, sideX, sideZ);
+            regions[sector]++;
+            if (fx.isDenseFogParticle()) denseRegions[sector]++;
+        }
+        StringBuilder typeText = new StringBuilder("{");
+        boolean first = true;
+        for (Map.Entry<String, Integer> entry : types.entrySet()) {
+            if (!first) typeText.append(',');
+            first = false;
+            typeText.append(entry.getKey()).append('=').append(entry.getValue());
+        }
+        typeText.append('}');
+        int spawned = debugAddedSinceProbe;
+        debugAddedSinceProbe = 0;
+        return "spawned=" + spawned
+                + " alive=" + PARTICLES.size()
+                + " sectors=" + formatCounts(regions)
+                + " dense=" + formatCounts(denseRegions)
+                + " types=" + typeText;
+    }
+
+    private static String formatCounts(int[] counts) {
+        return "[wind-left=" + counts[0]
+                + ",wind-right=" + counts[2]
+                + ",lee-left=" + counts[1]
+                + ",lee-right=" + counts[3] + "]";
     }
 
     public static void tick() {
@@ -66,6 +127,9 @@ public class ParticleManager {
             while (it.hasNext()) {
                 WeatherParticle fx = it.next();
                 fx.onUpdate();
+                if (!fx.isDead && fx.shouldCullAfterFade()) {
+                    fx.setDead();
+                }
                 if (fx.isDead) {
                     it.remove();
                 }
@@ -73,6 +137,74 @@ public class ParticleManager {
         } finally {
             ticking = false;
         }
+        if (++densityCullTimer >= 2) {
+            densityCullTimer = 0;
+            cullDensestFogRegion();
+        }
+    }
+
+    /** Remove a quarter of the fog-like particles from the densest quadrant. */
+    private static void cullDensestFogRegion() {
+        @SuppressWarnings("unchecked")
+        List<WeatherParticle>[] regions = new List[] {
+                new ArrayList<WeatherParticle>(), new ArrayList<WeatherParticle>(),
+                new ArrayList<WeatherParticle>(), new ArrayList<WeatherParticle>()
+        };
+        float[] wind = WindField.wind(ClientCamera.x, ClientCamera.z,
+                (float) (com.garden.weather.ModConfig.Sand.windStrength
+                        * com.garden.weather.ModConfig.Sand.windMultiplier));
+        double windLength = Math.sqrt(wind[0] * wind[0] + wind[1] * wind[1]);
+        double dirX = windLength > 0.0001 ? wind[0] / windLength : 1.0;
+        double dirZ = windLength > 0.0001 ? wind[1] / windLength : 0.0;
+        double sideX = -dirZ;
+        double sideZ = dirX;
+        double radius = Math.max(16.0, com.garden.weather.ModConfig.particleRadius);
+        double radiusSq = radius * radius;
+        for (WeatherParticle fx : PARTICLES) {
+            if (fx.isDead || !fx.isDenseFogParticle()) continue;
+            double dx = fx.posX - ClientCamera.x;
+            double dz = fx.posZ - ClientCamera.z;
+            if (dx * dx + dz * dz > radiusSq) continue;
+            regions[region(dx, dz, dirX, dirZ, sideX, sideZ)].add(fx);
+        }
+
+        int targetPerRegion = Math.max(24,
+                com.garden.weather.ModConfig.maxParticleAmount / 8);
+        Set<WeatherParticle> victims = new HashSet<WeatherParticle>();
+        for (List<WeatherParticle> candidates : regions) {
+            int remove = candidates.size() - targetPerRegion;
+            if (remove <= 0) continue;
+            Collections.sort(candidates, new Comparator<WeatherParticle>() {
+                @Override
+                public int compare(WeatherParticle left, WeatherParticle right) {
+                    return Double.compare(score(right), score(left));
+                }
+
+                private double score(WeatherParticle fx) {
+                    double dx = fx.posX - ClientCamera.x;
+                    double dz = fx.posZ - ClientCamera.z;
+                    return dx * dx + dz * dz + fx.particleAgeValue() * 0.25;
+                }
+            });
+            for (int i = 0; i < remove; i++) {
+                WeatherParticle victim = candidates.get(i);
+                victim.setDead();
+                victims.add(victim);
+            }
+        }
+        if (!victims.isEmpty()) {
+            Iterator<WeatherParticle> it = PARTICLES.iterator();
+            while (it.hasNext()) {
+                if (victims.contains(it.next())) it.remove();
+            }
+        }
+    }
+
+    private static int region(double dx, double dz,
+            double dirX, double dirZ, double sideX, double sideZ) {
+        double along = dx * dirX + dz * dirZ;
+        double lateral = dx * sideX + dz * sideZ;
+        return (along >= 0.0 ? 1 : 0) + (lateral >= 0.0 ? 2 : 0);
     }
 
     public static void clear() {
@@ -90,6 +222,7 @@ public class ParticleManager {
         Minecraft mc = Minecraft.getMinecraft();
         Entity view = mc.renderViewEntity;
         if (view == null || mc.theWorld == null) return;
+        if (mc.isGamePaused()) return;
 
         float partialTicks = event.partialTicks;
         EntityFX.interpPosX = view.lastTickPosX + (view.posX - view.lastTickPosX) * partialTicks;
@@ -117,6 +250,8 @@ public class ParticleManager {
         GL11.glDepthMask(true);
         GL11.glDisable(GL11.GL_BLEND);
         GL11.glEnable(GL11.GL_CULL_FACE);
+        // Do not leak the last particle vertex color into entity rendering.
+        GL11.glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
     }
 
     private static void renderPass(Minecraft mc, float partialTicks,
