@@ -3,6 +3,7 @@ package com.garden.weather.client.events;
 import com.garden.weather.ExtraWeather;
 import com.garden.weather.ModConfig;
 import com.garden.weather.client.camera.*;
+import com.garden.weather.client.compat.SereneSeasonsCompat;
 import com.garden.weather.client.command.*;
 import com.garden.weather.client.debug.*;
 import com.garden.weather.client.effects.*;
@@ -40,9 +41,18 @@ public class ClientEvents {
     WindField.tick();
     ParticleManager.tick();
     WaterEntryEffects.tick(mc.theWorld, mc.renderViewEntity);
-    boolean desertActive = DesertWeatherSpawner.isActive(mc.theWorld, mc.renderViewEntity);
-    WeatherParticleSpawner.update(!desertActive);
-    if (desertActive) {
+    boolean weatherReady = SereneSeasonsCompat.isWeatherReady(mc.theWorld);
+    boolean desertActive = weatherReady
+      && DesertWeatherSpawner.isActive(mc.theWorld, mc.renderViewEntity);
+    if (weatherReady) {
+      WeatherParticleSpawner.update(!desertActive);
+    } else {
+      // No precipitation is safer than rendering the default season before
+      // the server's real Serene Seasons state reaches this client.
+      ParticleManager.clear();
+      WeatherParticleSpawner.resetPositionTracking();
+    }
+    if (weatherReady && desertActive) {
       DesertWeatherSpawner.update(mc.theWorld, mc.renderViewEntity);
     } else {
       DesertWeatherSpawner.resetPositionTracking();
@@ -71,6 +81,7 @@ public class ClientEvents {
 
   @SubscribeEvent
   public void onLoggingIn(cpw.mods.fml.common.network.FMLNetworkEvent.ClientConnectedToServerEvent event) {
+    SereneSeasonsCompat.reset();
     ParticleTraceDatabase.flush();
     WeatherParticleSpawner.resetPositionTracking();
     DesertWeatherSpawner.resetPositionTracking();
@@ -145,6 +156,10 @@ public class ClientEvents {
 
   private static boolean isSandstorm() {
     Minecraft mc = Minecraft.getMinecraft();
+    if (!SereneSeasonsCompat.isWeatherReady(mc.theWorld)) {
+      restoreClouds(mc);
+      return false;
+    }
     if (mc.theWorld == null || mc.renderViewEntity == null || (!mc.theWorld.isRaining() && !ModConfig.alwaysRaining)) {
       restoreClouds(mc);
       return false;

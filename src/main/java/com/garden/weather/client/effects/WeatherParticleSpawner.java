@@ -29,6 +29,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.entity.Entity;
 import net.minecraft.world.biome.BiomeGenBase;
+import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 
@@ -38,6 +39,7 @@ public final class WeatherParticleSpawner {
     private static final int RAIN = 1;
     private static final int SNOW = 2;
     private static final int SAND = 3;
+    private static final int SEASON_CACHE_REFRESH_TICKS = 200;
     private static final Random RAND = new Random();
     private static boolean loggedFirstSpawn;
     private static boolean hasLastPosition;
@@ -47,6 +49,7 @@ public final class WeatherParticleSpawner {
     private static double coverageRemainder;
     private static WorldClient cachedWorld;
     private static int lastLocalCategory = -1;
+    private static long lastSeasonCacheRefreshTick = Long.MIN_VALUE;
 
     public static void update() {
         update(true);
@@ -68,6 +71,7 @@ public final class WeatherParticleSpawner {
             pointCache = null;
             coverageRemainder = 0.0;
             lastLocalCategory = -1;
+            lastSeasonCacheRefreshTick = Long.MIN_VALUE;
         }
         int localX = (int) Math.floor(entity.posX);
         int localY = (int) Math.floor(entity.posY);
@@ -77,6 +81,15 @@ public final class WeatherParticleSpawner {
             pointCache = null;
             coverageRemainder = 0.0;
             lastLocalCategory = localCategory;
+        }
+        long worldTick = level.getTotalWorldTime();
+        if (Loader.isModLoaded("sereneseasons")
+                && (lastSeasonCacheRefreshTick == Long.MIN_VALUE
+                        || worldTick < lastSeasonCacheRefreshTick
+                        || worldTick - lastSeasonCacheRefreshTick >= SEASON_CACHE_REFRESH_TICKS)) {
+            pointCache = null;
+            coverageRemainder = 0.0;
+            lastSeasonCacheRefreshTick = worldTick;
         }
 
         float strength = level.getRainStrength(1.0f);
@@ -132,6 +145,7 @@ public final class WeatherParticleSpawner {
         coverageRemainder = 0.0;
         cachedWorld = null;
         lastLocalCategory = -1;
+        lastSeasonCacheRefreshTick = Long.MIN_VALUE;
     }
 
     private static void spawnParticle(WorldClient level, double x, double y, double z,
@@ -310,8 +324,11 @@ public final class WeatherParticleSpawner {
         BiomeGenBase biome = level.getBiomeGenForCoords(x, z);
         int surface = level.getPrecipitationHeight(x, z);
         int climateY = surface > 0 ? surface : y;
+        // Forge routes this method through WorldProvider in vanilla. The
+        // Serene Seasons 1.7.10 mixin replaces canSnowAtBody with its adjusted
+        // seasonal temperature, biome and dimension checks.
         return biome.getEnableSnow()
-                || biome.getFloatTemperature(x, climateY, z) < 0.15f;
+                || level.canSnowAtBody(x, climateY, z, false);
     }
 
     public static boolean doesThisBlockHaveDustBlowing(WorldClient level, int x, int y, int z) {

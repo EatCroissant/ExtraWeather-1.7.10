@@ -10,7 +10,7 @@ import cpw.mods.fml.common.event.FMLPreInitializationEvent;
 
 @Mod(modid = ExtraWeather.MODID, name = "ExtraWeather",
         version = "0.0.4",
-        dependencies = "required-after:modoptions",
+        dependencies = "required-after:modoptions;after:sereneseasons",
         acceptedMinecraftVersions = "[1.7.10]")
 public class ExtraWeather {
     /** Keep the legacy id so existing worlds and resource lookups remain compatible. */

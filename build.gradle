@@ -30,14 +30,18 @@ repositories {
 }
 
 dependencies {
-    compile project(':mod-options')
+    compile files('libs/ModOptions-1.7.10-0.0.4.jar')
+    runtime files(
+            'libs/SereneSeasons-1.3.0-devrun.jar',
+            'libs/mixin-0.7.11-SNAPSHOT.jar'
+    )
     // Компиляция против смежных модов сборки Ariamis; в рантайме необязательны.
-    compile fileTree(dir: 'libs', include: '*.jar')
 }
 
 def extraWeatherCorePlugin = 'com.garden.weather.core.ExtraWeatherLoadingPlugin'
-runClient.jvmArgs "-Dfml.coreMods.load=$extraWeatherCorePlugin", "-noverify"
-runServer.jvmArgs "-Dfml.coreMods.load=$extraWeatherCorePlugin", "-noverify"
+def sereneSeasonsCorePlugin = 'sereneseasons.asm.SSLoadingPlugin'
+runClient.jvmArgs "-Dfml.coreMods.load=$extraWeatherCorePlugin,$sereneSeasonsCorePlugin", "-noverify"
+runServer.jvmArgs "-Dfml.coreMods.load=$extraWeatherCorePlugin,$sereneSeasonsCorePlugin", "-noverify"
 
 jar {
     manifest {

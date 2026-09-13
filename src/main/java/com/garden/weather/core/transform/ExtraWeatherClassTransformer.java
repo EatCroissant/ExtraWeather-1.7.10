@@ -26,6 +26,10 @@ public class ExtraWeatherClassTransformer implements IClassTransformer {
             "com/garden/weather/client/events/WeatherHooks";
     private static final String WATER_HOOK_OWNER =
             "com/garden/weather/core/hooks/WaterParticleHooks";
+    private static final String SEASON_SYNC_HOOK_OWNER =
+            "com/garden/weather/client/compat/SereneSeasonsCompat";
+    private static final String SEASON_MESSAGE =
+            "sereneseasons.network.message.MessageSyncSeasonCycle";
     private static final String BOOL_HOOK_DESC = "()Z";
     private static final String WORLD_SPAWN_DESC = "(Ljava/lang/String;DDDDDD)V";
     private static final String WATER_HOOK_DESC =
@@ -39,6 +43,28 @@ public class ExtraWeatherClassTransformer implements IClassTransformer {
         }
         if ("net.minecraft.entity.Entity".equals(transformedName)) {
             return patchEntityWaterParticles(bytes);
+        }
+        if (SEASON_MESSAGE.equals(transformedName)) {
+            return patchSeasonSync(bytes);
+        }
+        return bytes;
+    }
+
+    private byte[] patchSeasonSync(byte[] bytes) {
+        try {
+            ClassReader reader = new ClassReader(bytes);
+            ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+            SeasonSyncVisitor visitor = new SeasonSyncVisitor(writer);
+            reader.accept(visitor, 0);
+            if (visitor.patchedReturns > 0) {
+                System.out.println("[ExtraWeather] Patched Serene Seasons sync handler, returns="
+                        + visitor.patchedReturns);
+                return writer.toByteArray();
+            }
+            System.err.println("[ExtraWeather] WARNING: Serene Seasons sync handler not patched");
+        } catch (Throwable t) {
+            System.err.println("[ExtraWeather] FAILED to patch Serene Seasons sync handler");
+            t.printStackTrace();
         }
         return bytes;
     }
@@ -180,6 +206,36 @@ public class ExtraWeatherClassTransformer implements IClassTransformer {
                         return;
                     }
                     super.visitMethodInsn(opcode, owner, name, desc, itf);
+                }
+            };
+        }
+    }
+
+    private static class SeasonSyncVisitor extends ClassVisitor {
+        int patchedReturns;
+
+        SeasonSyncVisitor(ClassVisitor cv) {
+            super(Opcodes.ASM5, cv);
+        }
+
+        @Override
+        public MethodVisitor visitMethod(int access, String mName, String mDesc,
+                String signature, String[] exceptions) {
+            MethodVisitor mv = super.visitMethod(access, mName, mDesc, signature, exceptions);
+            boolean typedHandler = "onMessage".equals(mName)
+                    && mDesc.startsWith("(Lsereneseasons/network/message/MessageSyncSeasonCycle;");
+            if (!typedHandler) return mv;
+
+            return new MethodVisitor(Opcodes.ASM5, mv) {
+                @Override
+                public void visitInsn(int opcode) {
+                    if (opcode == Opcodes.ARETURN) {
+                        super.visitVarInsn(Opcodes.ALOAD, 1);
+                        super.visitMethodInsn(Opcodes.INVOKESTATIC, SEASON_SYNC_HOOK_OWNER,
+                                "onSeasonSync", "(Ljava/lang/Object;)V", false);
+                        patchedReturns++;
+                    }
+                    super.visitInsn(opcode);
                 }
             };
         }

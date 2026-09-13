@@ -11,6 +11,7 @@ import com.garden.weather.client.render.*;
 import com.garden.weather.client.wind.*;
 
 import com.garden.weather.ModConfig;
+import com.garden.weather.client.compat.SereneSeasonsCompat;
 import java.util.Random;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.WorldClient;
@@ -39,6 +40,8 @@ public final class WeatherHooks {
             System.out.println("[ExtraWeather] onRenderRain hook is live (renderVanillaWeather="
                     + ModConfig.renderVanillaWeather + ")");
         }
+        Minecraft mc = Minecraft.getMinecraft();
+        if (!SereneSeasonsCompat.isWeatherReady(mc.theWorld)) return true;
         if (ModConfig.renderVanillaWeather) return false;
         if (!ModConfig.tickVanillaWeather) {
             tickRainSounds();
@@ -53,6 +56,7 @@ public final class WeatherHooks {
      * path so only RainFX-created splashes/ripples remain visible.
      */
     public static boolean onAddRainParticles() {
+        if (!SereneSeasonsCompat.isWeatherReady(Minecraft.getMinecraft().theWorld)) return true;
         return !ModConfig.tickVanillaWeather;
     }
 
@@ -99,7 +103,7 @@ public final class WeatherHooks {
     public static String getBiomeSound(WorldClient level, int x, int y, int z, boolean above) {
         net.minecraft.world.biome.BiomeGenBase biome = level.getBiomeGenForCoords(x, z);
         if (biome.canSpawnLightningBolt() || biome.getEnableSnow()) {
-            if (biome.getFloatTemperature(x, y, z) < 0.15f) {
+            if (WeatherParticleSpawner.isSnowBiome(level, x, y, z)) {
                 if (!ModConfig.doSnowSounds) return null;
                 return above ? "particlerain:weather.snow.above" : "particlerain:weather.snow";
             }

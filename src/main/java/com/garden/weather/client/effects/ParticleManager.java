@@ -208,7 +208,14 @@ public class ParticleManager {
     }
 
     public static void clear() {
+        for (WeatherParticle particle : PARTICLES) {
+            particle.setDead();
+        }
+        for (WeatherParticle particle : PENDING) {
+            particle.setDead();
+        }
         PARTICLES.clear();
+        PENDING.clear();
     }
 
     @SubscribeEvent
