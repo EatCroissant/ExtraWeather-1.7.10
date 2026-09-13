@@ -1,6 +1,5 @@
 package com.garden.weather.client.events;
 
-import com.garden.modoptions.client.ModOptionsGui;
 import com.garden.weather.ExtraWeather;
 import com.garden.weather.ModConfig;
 import com.garden.weather.client.camera.*;
@@ -20,7 +19,6 @@ import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.Entity;
 import net.minecraftforge.client.event.EntityViewRenderEvent;
-import net.minecraftforge.client.event.GuiScreenEvent;
 import org.lwjgl.opengl.GL11;
 
 @SideOnly(Side.CLIENT)
@@ -31,13 +29,6 @@ public class ClientEvents {
   private static int traceFlushTimer;
   private static boolean cloudsBeforeStorm;
   private static boolean cloudsSettingSaved;
-
-  @SubscribeEvent
-  public void onModOptionsScreen(GuiScreenEvent.InitGuiEvent.Post event) {
-    if ("cpw.mods.fml.client.GuiIngameModOptions".equals(event.gui.getClass().getName())) {
-      Minecraft.getMinecraft().displayGuiScreen(new ModOptionsGui(event.gui));
-    }
-  }
 
   @SubscribeEvent
   public void onClientTick(TickEvent.ClientTickEvent event) {

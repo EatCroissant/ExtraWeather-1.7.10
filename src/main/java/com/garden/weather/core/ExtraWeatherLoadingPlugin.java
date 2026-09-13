@@ -13,7 +13,10 @@ public class ExtraWeatherLoadingPlugin implements IFMLLoadingPlugin {
 
     @Override
     public String getModContainerClass() {
-        return "com.garden.weather.core.ExtraWeatherDummyContainer";
+        // ExtraWeather is already registered by its normal @Mod class. A
+        // second dummy container only creates a duplicate disabled entry in
+        // Forge's native Mod List.
+        return null;
     }
 
     @Override

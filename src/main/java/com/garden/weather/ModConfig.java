@@ -48,6 +48,7 @@ public final class ModConfig {
 
     public static final class Snow {
         public static int density = 40;
+        public static int opacity = 85;
         public static double gravity = 0.08;
         public static double rotationAmount = 0.03;
         public static double stormRotationAmount = 0.05;
@@ -141,6 +142,7 @@ public final class ModConfig {
 
         c = "snow";
         Snow.density = cfg.get(c, "density", Snow.density).getInt();
+        Snow.opacity = clamp(cfg.get(c, "opacity", Snow.opacity).getInt(), 0, 100);
         Snow.gravity = cfg.get(c, "gravity", Snow.gravity).getDouble();
         Snow.rotationAmount = cfg.get(c, "rotationAmount", Snow.rotationAmount).getDouble();
         Snow.stormRotationAmount = cfg.get(c, "stormRotationAmount", Snow.stormRotationAmount).getDouble();
@@ -201,6 +203,8 @@ public final class ModConfig {
                 .set(Rain.splashDensity);
         configuration.get("rain", "size", Rain.size).set(Rain.size);
         configuration.get("snow", "density", Snow.density).set(Snow.density);
+        configuration.get("snow", "opacity", Snow.opacity).set(Snow.opacity);
+        configuration.get("snow", "size", Snow.size).set(Snow.size);
         configuration.get("sand", "density", Sand.density).set(Sand.density);
         configuration.get("sand", "windMultiplier", Sand.windMultiplier)
                 .set(Sand.windMultiplier);

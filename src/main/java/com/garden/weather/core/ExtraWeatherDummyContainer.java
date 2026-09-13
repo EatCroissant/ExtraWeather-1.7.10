@@ -12,7 +12,7 @@ public class ExtraWeatherDummyContainer extends DummyModContainer {
         ModMetadata meta = getMetadata();
         meta.modId = "particlerain.core";
         meta.name = "ExtraWeather Core";
-        meta.version = "1";
+        meta.version = "0.0.4";
     }
 
     @Override

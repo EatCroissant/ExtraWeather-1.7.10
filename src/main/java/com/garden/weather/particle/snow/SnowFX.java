@@ -37,6 +37,7 @@ public class SnowFX extends WeatherParticle {
         // Give slow flakes enough time to reach the ground inside the render radius.
         this.particleMaxAge = (int) Math.ceil(ModConfig.particleRadius / FALL_SPEED) + 20;
         this.setUv(DynamicAtlas.frame("snow" + world.rand.nextInt(16)));
+        this.targetAlpha = ModConfig.Snow.opacity / 100.0f;
         this.particleRed = this.particleGreen = this.particleBlue = 1.0f;
         this.motionY = -FALL_SPEED;
         boolean storm = world.isThundering();

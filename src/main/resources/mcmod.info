@@ -3,11 +3,11 @@
   "modid": "particlerain",
   "name": "ExtraWeather",
   "description": "Localized biome weather for Minecraft 1.7.10: rain, snow, desert sandstorms, airborne dust, fog, ripples and custom water splashes.",
-  "version": "1",
+  "version": "0.0.4",
   "mcversion": "1.7.10",
   "authorList": ["leclowndu93150 (original)", "Ariamis backport"],
   "credits": "Original ExtraWeather mod by leclowndu93150",
-  "logoFile": "assets/particlerain/icon.png",
+  "logoFile": "assets/particlerain/logo.png",
   "url": "",
   "useMetadata": false
 }

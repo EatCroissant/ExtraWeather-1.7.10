@@ -21,12 +21,12 @@ import com.garden.weather.ModConfig;
 import cpw.mods.fml.common.FMLCommonHandler;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraft.client.Minecraft;
-import cpw.mods.fml.common.registry.GameRegistry;
 
 public class ClientProxy extends CommonProxy {
     @Override
     public void init() {
-        GameRegistry.registerItem(new WindMapItem(), "wind_map");
+        // WindMapItem is optional and its legacy Item API is incompatible with
+        // the runtime mappings used by some 1.7.10 launchers.
         ParticleTraceDatabase.open(new java.io.File(Minecraft.getMinecraft().mcDataDir, "particlerain"));
         DynamicAtlas.init();
         registerOptions();
@@ -200,6 +200,28 @@ public class ClientProxy extends CommonProxy {
                 });
         OptionRegistry.register("particlerain", snowDensity[0]);
 
+        final IntegerOption[] snowOpacity = new IntegerOption[1];
+        snowOpacity[0] = new IntegerOption("snow.opacity",
+                "modoptions.snow.opacity", ModConfig.Snow.opacity,
+                0, 100, 5, OptionScope.CLIENT, new Runnable() {
+                    @Override public void run() {
+                        ModConfig.Snow.opacity = snowOpacity[0].get();
+                        ModConfig.save();
+                    }
+                });
+        OptionRegistry.register("particlerain", snowOpacity[0]);
+
+        final DoubleOption[] snowSize = new DoubleOption[1];
+        snowSize[0] = new DoubleOption("snow.size", "modoptions.snow.size",
+                ModConfig.Snow.size, 0.1, 2.0, 0.1, OptionScope.CLIENT,
+                new Runnable() {
+                    @Override public void run() {
+                        ModConfig.Snow.size = snowSize[0].get();
+                        ModConfig.save();
+                    }
+                });
+        OptionRegistry.register("particlerain", snowSize[0]);
+
         final IntegerOption[] sandDensity = new IntegerOption[1];
         sandDensity[0] = new IntegerOption("sand.density",
                 "modoptions.sand.density", ModConfig.Sand.density,
@@ -233,6 +255,9 @@ public class ClientProxy extends CommonProxy {
                     }
                 });
         ModOptionsStyle.compactLayout = compact[0].get();
-        OptionRegistry.register("modoptions", compact[0]);
+        // Keep the library layout setting with the mod's complete option set.
+        // A separate "modoptions" entry made the navigation look as if the
+        // weather settings disappeared when that entry was selected.
+        OptionRegistry.register("particlerain", compact[0]);
     }
 }

@@ -1,0 +1,3 @@
+rootProject.name = 'ExtraWeather-1.7.10'
+include 'mod-options'
+project(':mod-options').projectDir = file('../ModOptions-1.7.10')

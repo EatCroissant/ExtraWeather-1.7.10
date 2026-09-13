@@ -10,7 +10,7 @@ buildscript {
 
 apply plugin: 'forge'
 
-version = "1"
+version = "0.0.4"
 group = "com.garden.weather"
 archivesBaseName = "ExtraWeather-1.7.10"
 
@@ -30,6 +30,7 @@ repositories {
 }
 
 dependencies {
+    compile project(':mod-options')
     // Компиляция против смежных модов сборки Ariamis; в рантайме необязательны.
     compile fileTree(dir: 'libs', include: '*.jar')
 }

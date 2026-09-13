@@ -159,6 +159,13 @@ public final class WeatherParticleSpawner {
         // Wind compensation must not move a particle into another weather
         // category. At biome borders the source and final coordinates can
         // disagree, so validate the final spawn position before construction.
+        int finalX = (int) Math.floor(x);
+        int finalZ = (int) Math.floor(z);
+        boolean finalSnow = isSnowBiome(level, finalX, (int) Math.floor(y), finalZ);
+        if (precipitation == RAIN && finalSnow
+                || precipitation == SNOW && !finalSnow) {
+            return;
+        }
         if (precipitation == RAIN) {
             if (ModConfig.doGroundFogParticles && ExtraWeather.canSpawnFog()
                     && ExtraWeather.fogCount < ModConfig.GroundFog.density) {
