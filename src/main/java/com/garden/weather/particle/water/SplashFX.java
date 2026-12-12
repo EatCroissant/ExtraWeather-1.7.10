@@ -1,101 +1,116 @@
 package com.garden.weather.particle.water;
 
-import com.garden.weather.particle.*;
-import com.garden.weather.particle.atmospheric.*;
-import com.garden.weather.particle.dust.*;
-import com.garden.weather.particle.fog.*;
-import com.garden.weather.particle.marker.*;
-import com.garden.weather.particle.rain.*;
-import com.garden.weather.particle.snow.*;
-import com.garden.weather.particle.water.*;
+import com.garden.weather.particle.Particle;
+import com.garden.weather.particle.ParticleEnvironment;
+import com.garden.weather.particle.render.QuadWriter;
+import com.garden.weather.particle.render.RenderFrame;
 
-import com.garden.weather.client.effects.ClientStuff;
-import com.garden.weather.client.render.DynamicAtlas;
-import net.minecraft.client.renderer.Tessellator;
-import net.minecraft.world.World;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import net.minecraft.block.Block;
+
+import java.util.Random;
 
 /**
- * Blocky rain-impact droplet. drop.png provides four 4x4 variants; each
- * particle randomly selects one and renders it as a small square billboard.
+ * Droplet thrown up by a raindrop or an entity hitting water. Short-lived
+ * and spawned anywhere (indoor pools too), so it checks the real blocks.
  */
 @SideOnly(Side.CLIENT)
-public class SplashFX extends WeatherParticle {
+public class SplashFX extends Particle {
+
+    private static final float NO_DRIFT = 0.0f;
+    private static final float NORMAL = 1.0f;
+
+    private static final float SIZE_BASE = 0.045f;
+    private static final float SIZE_SPREAD = 0.035f;
+    private static final float MIN_SIZE_MULTIPLIER = 0.65f;
+    private static final float MIN_IMPULSE = 0.55f;
+    private static final float MAX_IMPULSE = 2.5f;
+    private static final int AGE_BASE = 7;
+    private static final int AGE_SPREAD = 5;
+    /** Stronger impacts live this many ticks longer per unit of impulse above 1. */
+    private static final float AGE_PER_IMPULSE = 2.0f;
+    private static final float ALPHA_BASE = 0.72f;
+    private static final float ALPHA_SPREAD = 0.23f;
+    private static final float START_ALPHA = 0.42f;
+    private static final double FULL_TURN = Math.PI * 2.0;
+    private static final double SPEED_BASE = 0.035;
+    private static final double SPEED_SPREAD = 0.075;
+    /** Share of the rain wind or body motion carried into the droplet. */
+    private static final double DRIFT_SHARE = 0.08;
+    private static final double LIFT_BASE = 0.095;
+    private static final double LIFT_SPREAD = 0.085;
+    private static final int ROLL_STEPS = 4;
+    private static final float ROLL_STEP = (float) (Math.PI * 0.5);
+    /** Keeps the biome identity but avoids electric-blue glowing splashes. */
+    private static final float RED_FLOOR = 0.56f, RED_GAIN = 0.44f;
+    private static final float GREEN_FLOOR = 0.58f, GREEN_GAIN = 0.42f;
+    private static final float BLUE_FLOOR = 0.64f, BLUE_GAIN = 0.36f;
+
+    private static final double GRAVITY = 0.038;
+    private static final double HORIZONTAL_DRAG = 0.90;
+    private static final double VERTICAL_DRAG = 0.96;
+    /** A falling droplet dies this far above a liquid or solid block. */
+    private static final double LANDING_PROBE = 0.04;
+
     private final float roll;
 
-    public SplashFX(World world, double x, double y, double z) {
-        this(world, x, y, z, 0.0f, 0.0f);
+    public SplashFX(ParticleEnvironment env, double x, double y, double z) {
+        this(env, x, y, z, NO_DRIFT, NO_DRIFT);
     }
 
-    public SplashFX(World world, double x, double y, double z,
-            float rainWindX, float rainWindZ) {
-        this(world, x, y, z, rainWindX, rainWindZ, 1.0f, 1.0f);
+    public SplashFX(ParticleEnvironment env, double x, double y, double z, float driftX, float driftZ) {
+        this(env, x, y, z, driftX, driftZ, NORMAL, NORMAL);
     }
 
-    /** Stronger/scaled variant used when an entity or item enters water. */
-    public SplashFX(World world, double x, double y, double z,
+    /** Stronger, scaled variant used when an entity or an item enters water. */
+    public SplashFX(ParticleEnvironment env, double x, double y, double z,
             float driftX, float driftZ, float impulse, float sizeMultiplier) {
-        super(world, x, y, z, (0.045f + world.rand.nextFloat() * 0.035f)
-                * Math.max(0.65f, sizeMultiplier));
-        impulse = Math.max(0.55f, Math.min(2.5f, impulse));
-        this.particleMaxAge = 7 + world.rand.nextInt(5) + (int) ((impulse - 1.0f) * 2.0f);
-        this.targetAlpha = 0.72f + world.rand.nextFloat() * 0.23f;
-        this.particleAlpha = 0.42f;
+        super(env, x, y, z, (SIZE_BASE + env.random().nextFloat() * SIZE_SPREAD)
+                * Math.max(MIN_SIZE_MULTIPLIER, sizeMultiplier));
+        Random random = env.random();
+        impulse = Math.max(MIN_IMPULSE, Math.min(MAX_IMPULSE, impulse));
+        this.maxAge = AGE_BASE + random.nextInt(AGE_SPREAD) + (int) ((impulse - NORMAL) * AGE_PER_IMPULSE);
+        this.targetAlpha = ALPHA_BASE + random.nextFloat() * ALPHA_SPREAD;
+        this.alpha = START_ALPHA;
 
-        double angle = world.rand.nextDouble() * Math.PI * 2.0;
-        double speed = (0.035 + world.rand.nextDouble() * 0.075) * impulse;
-        this.motionX = Math.cos(angle) * speed + driftX * 0.08;
-        this.motionZ = Math.sin(angle) * speed + driftZ * 0.08;
-        this.motionY = (0.095 + world.rand.nextDouble() * 0.085) * impulse;
+        double angle = random.nextDouble() * FULL_TURN;
+        double speed = (SPEED_BASE + random.nextDouble() * SPEED_SPREAD) * impulse;
+        this.motionX = Math.cos(angle) * speed + driftX * DRIFT_SHARE;
+        this.motionZ = Math.sin(angle) * speed + driftZ * DRIFT_SHARE;
+        this.motionY = (LIFT_BASE + random.nextDouble() * LIFT_SPREAD) * impulse;
 
-        this.roll = world.rand.nextInt(4) * (float) (Math.PI * 0.5);
-        this.setUv(DynamicAtlas.frame("drop" + world.rand.nextInt(4)));
+        this.roll = random.nextInt(ROLL_STEPS) * ROLL_STEP;
+        this.sprite = env.sprites().drops().get(random.nextInt(env.sprites().drops().size()));
 
-        int tint = ClientStuff.getWaterTintARGB(world, x, z);
-        float r = ((tint >>> 16) & 0xFF) / 255.0f;
-        float g = ((tint >>> 8) & 0xFF) / 255.0f;
-        float b = (tint & 0xFF) / 255.0f;
-        // Keep biome identity but avoid electric-blue glowing splashes.
-        this.particleRed = 0.56f + r * 0.44f;
-        this.particleGreen = 0.58f + g * 0.42f;
-        this.particleBlue = 0.64f + b * 0.36f;
+        env.waterTint().apply(this, x, z);
+        setColor(RED_FLOOR + red * RED_GAIN, GREEN_FLOOR + green * GREEN_GAIN, BLUE_FLOOR + blue * BLUE_GAIN);
     }
 
     @Override
-    public void onUpdate() {
-        super.onUpdate();
-        if (this.isDead) return;
-        this.motionY -= 0.038;
-        this.motionX *= 0.90;
-        this.motionY *= 0.96;
-        this.motionZ *= 0.90;
+    protected void checkRange() {
+        // Short-lived: no range check.
+    }
 
-        if (this.motionY < 0.0) {
-            int bx = (int) Math.floor(this.posX);
-            int by = (int) Math.floor(this.posY - 0.04);
-            int bz = (int) Math.floor(this.posZ);
-            if (this.worldObj.getBlock(bx, by, bz).getMaterial().isLiquid()
-                    || this.worldObj.getBlock(bx, by, bz).isOpaqueCube()) {
-                this.setDead();
-            }
+    @Override
+    public void update() {
+        super.update();
+        if (isDead()) return;
+        motionY -= GRAVITY;
+        motionX *= HORIZONTAL_DRAG;
+        motionY *= VERTICAL_DRAG;
+        motionZ *= HORIZONTAL_DRAG;
+        if (motionY < 0.0) {
+            Block below = env.block(floor(x), floor(y - LANDING_PROBE), floor(z));
+            if (below.getMaterial().isLiquid() || below.isOpaqueCube()) kill();
         }
     }
 
     @Override
-    protected void fadeIfBeyondRadius() {}
-
-    @Override
-    public void renderParticle(Tessellator tes, float partialTicks,
-            float rotX, float rotXZ, float rotZ, float rotYZ, float rotXY) {
-        float age = (this.particleAge + partialTicks) / (float) this.particleMaxAge;
-        float alphaSave = this.particleAlpha;
-        this.particleAlpha *= Math.max(0.0f, 1.0f - age * age);
-
-        // A square billboard is intentionally used here instead of renderStreak:
-        // the 4x4 sprite stays pixel/block-like and no longer looks like a line.
-        renderBillboard(tes, partialTicks, rotX, rotXZ, rotZ, rotYZ, rotXY,
-                this.particleScale, this.particleScale, this.roll);
-        this.particleAlpha = alphaSave;
+    public void render(RenderFrame frame, QuadWriter quads) {
+        float life = (age + frame.partialTicks()) / (float) maxAge;
+        if (!beginQuad(quads, Math.max(0.0f, 1.0f - life * life))) return;
+        // A square billboard keeps the 4x4 drop sprite pixel-like instead of a line.
+        quads.billboard(relX(frame), relY(frame), relZ(frame), scale, scale, roll, sprite);
     }
 }

@@ -1,92 +1,68 @@
 package com.garden.weather.particle.fog;
 
-import com.garden.weather.particle.*;
-import com.garden.weather.particle.atmospheric.*;
-import com.garden.weather.particle.dust.*;
-import com.garden.weather.particle.fog.*;
-import com.garden.weather.particle.marker.*;
-import com.garden.weather.particle.rain.*;
-import com.garden.weather.particle.snow.*;
-import com.garden.weather.particle.water.*;
+import com.garden.weather.client.wind.WindVector;
+import com.garden.weather.particle.Particle;
+import com.garden.weather.particle.ParticleEnvironment;
+import com.garden.weather.particle.ParticleKind;
+import com.garden.weather.particle.render.QuadWriter;
+import com.garden.weather.particle.render.RenderFrame;
+import com.garden.weather.particle.render.Rgb;
 
-import com.garden.weather.ModConfig;
-import com.garden.weather.client.camera.ClientCamera;
-import com.garden.weather.client.render.DynamicAtlas;
-import com.garden.weather.client.effects.ParticleManager;
-import com.garden.weather.particle.marker.FogMarker;
-import net.minecraft.block.Block;
-import net.minecraft.client.renderer.Tessellator;
-import net.minecraft.world.World;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 
-/** Туман вокруг игрока в дождь, цвет — затемнённый цвет тумана биома. */
+import java.util.Random;
+
+/** Rain fog around the player: a visible cloud quad tinted by the surface. */
 @SideOnly(Side.CLIENT)
-public class FogFX extends WeatherParticle implements FogMarker {
-    private float sizeScale;
+public class FogFX extends Particle {
 
-    public FogFX(World world, double x, double y, double z) {
-        // Reference FogParticle uses a visible cloud quad, not a sub-pixel
-        // sprite whose size is divided by its distance from the camera.
-        super(world, x, y, z, (float) (Math.max(0.8, ModConfig.Fog.size * 2.0)
-                * (0.65 + world.rand.nextDouble() * 0.70)));
-        this.particleMaxAge = ModConfig.particleRadius * 5;
-        this.targetAlpha = 0.045f + world.rand.nextFloat() * 0.105f;
-        this.motionY = 0.0;
-        // лёгкий снос в общем направлении поля ветра
-        float[] w = com.garden.weather.client.wind.WindField.wind(
-                x, z, (float) (ModConfig.Fog.gravity / 3.0 * ModConfig.Fog.windMultiplier));
-        this.motionX = w[0];
-        this.motionZ = w[1];
-        this.setUv(DynamicAtlas.frame("fog"));
-        setSandColor(world, (int) x, (int) z);
-        updateScale();
-    }
+    private static final double MIN_SIZE = 0.8;
+    /** Config size is a radius in the 1.20 reference; quads here are +/- scale. */
+    private static final double CONFIG_SIZE_FACTOR = 2.0;
+    private static final double SIZE_VARIATION_BASE = 0.65;
+    private static final double SIZE_VARIATION_SPREAD = 0.70;
+    /** Lifetime in ticks per block of particle radius. */
+    private static final int AGE_PER_RADIUS_BLOCK = 5;
+    private static final float ALPHA_BASE = 0.045f;
+    private static final float ALPHA_SPREAD = 0.105f;
+    /** Fog drifts with a third of the config gravity as wind strength. */
+    private static final double WIND_DIVISOR = 3.0;
+    /** Surface tint lifted towards neutral so the dither reads as haze, not yellow pixels. */
+    private static final float TINT_FLOOR = 0.65f;
+    private static final float TINT_GAIN = 0.25f;
+    /** Extra render-side fade-in over this many ticks. */
+    private static final float RENDER_FADE_TICKS = 40.0f;
+    private static final float MIN_RENDER_SIZE = 0.1f;
+    private static final float NO_ROLL = 0.0f;
 
-    private void setSandColor(World world, int x, int z) {
-        int surface = Math.max(1, world.getPrecipitationHeight(x, z) - 1);
-        Block block = world.getBlock(x, surface, z);
-        int color = block.getMapColor(world.getBlockMetadata(x, surface, z)).colorValue;
-        float r = ((color >>> 16) & 0xFF) / 255.0f;
-        float g = ((color >>> 8) & 0xFF) / 255.0f;
-        float b = (color & 0xFF) / 255.0f;
-        // Keep the surface tint, but lift it toward neutral white so the
-        // dither reads as translucent dust rather than yellow pixels.
-        this.particleRed = 0.65f + r * 0.25f;
-        this.particleGreen = 0.65f + g * 0.25f;
-        this.particleBlue = 0.65f + b * 0.25f;
-    }
+    public FogFX(ParticleEnvironment env, double x, double y, double z) {
+        super(env, x, y, z, (float) (Math.max(MIN_SIZE, env.settings().fog().size() * CONFIG_SIZE_FACTOR)
+                * (SIZE_VARIATION_BASE + env.random().nextDouble() * SIZE_VARIATION_SPREAD)));
+        Random random = env.random();
+        this.maxAge = settings.particleRadius() * AGE_PER_RADIUS_BLOCK;
+        this.targetAlpha = ALPHA_BASE + random.nextFloat() * ALPHA_SPREAD;
+        WindVector wind = env.wind().sample(x, z, (float) (settings.fog().gravity() / WIND_DIVISOR
+                * settings.fog().windMultiplier()));
+        this.motionX = wind.x();
+        this.motionZ = wind.z();
+        this.sprite = env.sprites().fog().first();
 
-    private void updateScale() {
-        double dx = this.posX - ClientCamera.x;
-        double dy = this.posY - ClientCamera.y;
-        double dz = this.posZ - ClientCamera.z;
-        double dist = Math.max(1.0, Math.sqrt(dx * dx + dy * dy + dz * dz));
-        // Keep the volumetric sprite readable at its spawn distance. Depth is
-        // supplied by the alpha texture and overlapping fog particles.
-        this.sizeScale = this.particleScale;
+        int color = env.surfaceColor(floor(x), floor(z));
+        setColor(TINT_FLOOR + Rgb.red(color) * TINT_GAIN,
+                TINT_FLOOR + Rgb.green(color) * TINT_GAIN,
+                TINT_FLOOR + Rgb.blue(color) * TINT_GAIN);
     }
 
     @Override
-    public void onUpdate() {
-        super.onUpdate();
-        if (this.isDead) return;
-        updateScale();
-        // при движении вниз в блок — гаснем
-        if (this.motionY < 0.0
-                && this.worldObj.getBlock((int) this.posX, (int) (this.posY - 0.5), (int) this.posZ).isOpaqueCube()) {
-            this.fadingOut = true;
-        }
+    public ParticleKind kind() {
+        return ParticleKind.FOG;
     }
 
     @Override
-    public void renderParticle(Tessellator tes, float partialTicks,
-            float rotX, float rotXZ, float rotZ, float rotYZ, float rotXY) {
-        float scale = Math.max(0.1f, this.sizeScale);
-        float fade = Math.min(1.0f, this.particleAge / 40.0f);
-        float alphaSave = this.particleAlpha;
-        this.particleAlpha *= fade;
-        renderBillboard(tes, partialTicks, rotX, rotXZ, rotZ, rotYZ, rotXY, scale, scale, 0.0f);
-        this.particleAlpha = alphaSave;
+    public void render(RenderFrame frame, QuadWriter quads) {
+        if (!beginQuad(quads, Math.min(1.0f, age / RENDER_FADE_TICKS))) return;
+        float size = Math.max(MIN_RENDER_SIZE, scale);
+        quads.billboard(relX(frame), relY(frame), relZ(frame), size, size, NO_ROLL, sprite);
     }
 }

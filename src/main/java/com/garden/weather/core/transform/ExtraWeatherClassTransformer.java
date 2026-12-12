@@ -14,6 +14,9 @@ import org.objectweb.asm.Opcodes;
  * EntityRenderer:
  *   renderRainSnow / func_78474_d(F)V -> WeatherHooks.onRenderRain()
  *   addRainParticles / func_78484_h()V -> WeatherHooks.onAddRainParticles()
+ *   renderWorld (FJ)V, after the "water" profiler section starts
+ *     -> WeatherHooks.onBeforeTranslucent(partialTicks). Found by descriptor and
+ *     profiler string so it works with any method naming.
  *
  * Entity:
  *   handleWaterMovement / func_70072_I()Z
@@ -27,10 +30,14 @@ public class ExtraWeatherClassTransformer implements IClassTransformer {
     private static final String WATER_HOOK_OWNER =
             "com/garden/weather/core/hooks/WaterParticleHooks";
     private static final String SEASON_SYNC_HOOK_OWNER =
-            "com/garden/weather/client/compat/SereneSeasonsCompat";
+            "com/garden/weather/client/events/WeatherHooks";
     private static final String SEASON_MESSAGE =
             "sereneseasons.network.message.MessageSyncSeasonCycle";
     private static final String BOOL_HOOK_DESC = "()Z";
+    private static final String RENDER_WORLD_DESC = "(FJ)V";
+    /** Profiler section vanilla starts right before the translucent terrain pass. */
+    private static final String TRANSLUCENT_SECTION = "water";
+    private static final int PARTIAL_TICKS_SLOT = 1;
     private static final String WORLD_SPAWN_DESC = "(Ljava/lang/String;DDDDDD)V";
     private static final String WATER_HOOK_DESC =
             "(Lnet/minecraft/world/World;Ljava/lang/String;DDDDDD)V";
@@ -38,6 +45,18 @@ public class ExtraWeatherClassTransformer implements IClassTransformer {
     @Override
     public byte[] transform(String name, String transformedName, byte[] bytes) {
         if (bytes == null) return null;
+        if (AngelicaGlassTransformer.TARGET.equals(transformedName)) {
+            return AngelicaGlassTransformer.patch(bytes);
+        }
+        if (AngelicaGlassTransformer.SHADER_TARGET.equals(transformedName)) {
+            return AngelicaGlassTransformer.patchShaderLoader(bytes);
+        }
+        if (AngelicaGlassTransformer.CONTEXT_TARGET.equals(transformedName)) {
+            return AngelicaGlassTransformer.patchBuildContext(bytes);
+        }
+        if (ForgeGlassTransformer.TARGET.equals(transformedName)) {
+            return ForgeGlassTransformer.patch(bytes);
+        }
         if ("net.minecraft.client.renderer.EntityRenderer".equals(transformedName)) {
             return patchEntityRenderer(bytes);
         }
@@ -90,6 +109,12 @@ public class ExtraWeatherClassTransformer implements IClassTransformer {
                 System.err.println("[ExtraWeather] WARNING: addRainParticles/func_78484_h not found; "
                         + "vanilla rain splashes may remain");
             }
+            if (visitor.translucentStagePatched) {
+                System.out.println("[ExtraWeather] Patched EntityRenderer translucent stage");
+            } else {
+                System.err.println("[ExtraWeather] WARNING: translucent stage not found; "
+                        + "weather behind glass is drawn after it");
+            }
             return writer.toByteArray();
         } catch (Throwable t) {
             System.err.println("[ExtraWeather] FAILED to patch EntityRenderer");
@@ -123,6 +148,7 @@ public class ExtraWeatherClassTransformer implements IClassTransformer {
     private static class WeatherHookVisitor extends ClassVisitor {
         boolean renderRainPatched;
         boolean addRainParticlesPatched;
+        boolean translucentStagePatched;
         String renderRainMethod;
         String addRainParticlesMethod;
 
@@ -151,7 +177,35 @@ public class ExtraWeatherClassTransformer implements IClassTransformer {
                 return earlyReturnOnHook(mv, "onAddRainParticles");
             }
 
+            if (RENDER_WORLD_DESC.equals(mDesc) && !translucentStagePatched) {
+                return translucentStageHook(mv);
+            }
             return mv;
+        }
+
+        /** Calls the hook after the profiler call that starts the "water" section. */
+        private MethodVisitor translucentStageHook(final MethodVisitor mv) {
+            return new MethodVisitor(Opcodes.ASM5, mv) {
+                private boolean sectionPushed;
+
+                @Override
+                public void visitLdcInsn(Object constant) {
+                    super.visitLdcInsn(constant);
+                    sectionPushed = !translucentStagePatched && TRANSLUCENT_SECTION.equals(constant);
+                }
+
+                @Override
+                public void visitMethodInsn(int opcode, String owner, String name, String desc, boolean itf) {
+                    super.visitMethodInsn(opcode, owner, name, desc, itf);
+                    if (!sectionPushed) return;
+                    sectionPushed = false;
+                    if (!"(Ljava/lang/String;)V".equals(desc)) return;
+                    mv.visitVarInsn(Opcodes.FLOAD, PARTIAL_TICKS_SLOT);
+                    mv.visitMethodInsn(Opcodes.INVOKESTATIC, WEATHER_HOOK_OWNER, "onBeforeTranslucent",
+                            "(F)V", false);
+                    translucentStagePatched = true;
+                }
+            };
         }
 
         private MethodVisitor earlyReturnOnHook(final MethodVisitor mv, final String hookName) {

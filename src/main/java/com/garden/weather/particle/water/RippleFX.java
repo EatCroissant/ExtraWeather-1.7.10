@@ -1,59 +1,54 @@
 package com.garden.weather.particle.water;
 
-import com.garden.weather.particle.*;
-import com.garden.weather.particle.atmospheric.*;
-import com.garden.weather.particle.dust.*;
-import com.garden.weather.particle.fog.*;
-import com.garden.weather.particle.marker.*;
-import com.garden.weather.particle.rain.*;
-import com.garden.weather.particle.snow.*;
-import com.garden.weather.particle.water.*;
+import com.garden.weather.particle.Particle;
+import com.garden.weather.particle.ParticleEnvironment;
+import com.garden.weather.particle.render.QuadWriter;
+import com.garden.weather.particle.render.RenderFrame;
 
-import com.garden.weather.client.effects.ClientStuff;
-import com.garden.weather.client.render.DynamicAtlas;
-import net.minecraft.client.renderer.Tessellator;
-import net.minecraft.world.World;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 
-/** Расходящаяся рябь на поверхности воды: кадры ripple0-7 по одному за тик. */
+/** Expanding ring on a water surface; animated through the ripple frames. */
 @SideOnly(Side.CLIENT)
-public class RippleFX extends WeatherParticle {
-    public RippleFX(World world, double x, double y, double z) {
-        this(world, x, y, z, 0.25f);
+public class RippleFX extends Particle {
+
+    private static final float DEFAULT_SCALE = 0.25f;
+    private static final float MIN_SCALE = 0.12f;
+    /** Snapped to the 1/16 texel grid as in the original, centred in the texel. */
+    private static final double TEXEL_GRID = 16.0;
+    private static final double TEXEL_CENTER = 0.5 / TEXEL_GRID;
+    private static final int MAX_AGE = 9;
+    private static final float START_ALPHA = 0.3f;
+    private static final float ALPHA_GAIN = 0.7f;
+    private static final float NO_ROLL = 0.0f;
+
+    public RippleFX(ParticleEnvironment env, double x, double y, double z) {
+        this(env, x, y, z, DEFAULT_SCALE);
     }
 
-    public RippleFX(World world, double x, double y, double z, float scale) {
-        super(world, x, y, z, Math.max(0.12f, scale));
-        // привязка к сетке 1/16, как в оригинале
-        this.posX = Math.floor(x * 16.0) / 16.0 + 0.03125;
-        this.posZ = Math.floor(z * 16.0) / 16.0 + 0.03125;
-        this.particleMaxAge = 9;
-        this.targetAlpha = 0.3f;
-        this.setUv(DynamicAtlas.frame("ripple0"));
-        // рябь на воде красится цветом водяной группы, а не белым
-        ClientStuff.applyWaterTint(this, world, x, z);
+    public RippleFX(ParticleEnvironment env, double x, double y, double z, float scale) {
+        super(env, snap(x), y, snap(z), Math.max(MIN_SCALE, scale));
+        this.maxAge = MAX_AGE;
+        this.alpha = START_ALPHA;
+        this.sprite = env.sprites().ripples().first();
+        // Ripples take the colour of the water group, not plain white.
+        env.waterTint().apply(this, x, z);
+    }
+
+    private static double snap(double coordinate) {
+        return Math.floor(coordinate * TEXEL_GRID) / TEXEL_GRID + TEXEL_CENTER;
     }
 
     @Override
-    public void onUpdate() {
-        this.prevPosX = this.posX;
-        this.prevPosY = this.posY;
-        this.prevPosZ = this.posZ;
-        if (this.particleAge++ >= this.particleMaxAge) {
-            this.setDead();
-            return;
-        }
-        this.setUv(DynamicAtlas.frame("ripple" + Math.min(7, this.particleAge)));
-        this.particleAlpha = 0.3f + (this.particleAge / 9.0f) * 0.7f;
+    public void update() {
+        if (!beginTick()) return;
+        sprite = env.sprites().ripples().get(age);
+        alpha = START_ALPHA + age / (float) MAX_AGE * ALPHA_GAIN;
     }
 
     @Override
-    protected void fadeIfBeyondRadius() {}
-
-    @Override
-    public void renderParticle(Tessellator tes, float partialTicks,
-            float rotX, float rotXZ, float rotZ, float rotYZ, float rotXY) {
-        renderFlat(tes, partialTicks, this.particleScale, this.particleScale, 0.0f);
+    public void render(RenderFrame frame, QuadWriter quads) {
+        if (!beginQuad(quads, 1.0f)) return;
+        quads.flat(relX(frame), relY(frame), relZ(frame), scale, scale, NO_ROLL, sprite);
     }
 }

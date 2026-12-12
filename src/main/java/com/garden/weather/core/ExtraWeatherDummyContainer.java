@@ -3,7 +3,9 @@ package com.garden.weather.core;
 import cpw.mods.fml.common.DummyModContainer;
 import cpw.mods.fml.common.ModMetadata;
 import cpw.mods.fml.common.versioning.ArtifactVersion;
+
 import java.util.Collections;
+import java.util.List;
 
 /** Контейнер coremod-части: сам мод грузится обычным @Mod-классом. */
 public class ExtraWeatherDummyContainer extends DummyModContainer {
@@ -16,7 +18,7 @@ public class ExtraWeatherDummyContainer extends DummyModContainer {
     }
 
     @Override
-    public java.util.List<ArtifactVersion> getDependencies() {
+    public List<ArtifactVersion> getDependencies() {
         return Collections.emptyList();
     }
 }

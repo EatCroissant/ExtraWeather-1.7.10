@@ -1,124 +1,136 @@
 package com.garden.weather.particle.snow;
 
-import com.garden.weather.particle.*;
-import com.garden.weather.particle.atmospheric.*;
-import com.garden.weather.particle.dust.*;
-import com.garden.weather.particle.fog.*;
-import com.garden.weather.particle.marker.*;
-import com.garden.weather.particle.rain.*;
-import com.garden.weather.particle.snow.*;
-import com.garden.weather.particle.water.*;
-
-import com.garden.weather.ModConfig;
-import com.garden.weather.client.effects.ClientStuff;
-import com.garden.weather.client.render.DynamicAtlas;
 import com.garden.weather.client.wind.WindField;
-import net.minecraft.block.Block;
-import net.minecraft.client.renderer.Tessellator;
-import net.minecraft.world.World;
+import com.garden.weather.client.wind.WindVector;
+import com.garden.weather.client.world.WorldView;
+import com.garden.weather.config.WeatherSettings;
+import com.garden.weather.particle.Particle;
+import com.garden.weather.particle.ParticleEnvironment;
+import com.garden.weather.particle.ParticleKind;
+import com.garden.weather.particle.render.QuadWriter;
+import com.garden.weather.particle.render.RenderFrame;
+
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 
+import java.util.Random;
+
+/**
+ * Snowflake: falls slowly, sways and spins, melts into the surface.
+ * Reads only the snapshot surface: a flake above the precipitation height
+ * cannot be inside an opaque block, so block checks were redundant.
+ */
 @SideOnly(Side.CLIENT)
-public class SnowFX extends WeatherParticle {
-    public static final double FALL_SPEED = 0.06;
-    private float roll;
+public class SnowFX extends Particle {
+
+    /** Mean fall speed = Snow.gravity x this (0.08 gives the old constant 0.06). */
+    private static final double FALL_SPEED_SHARE = 0.75;
+    private static final double MIN_FALL_SPEED = 0.01;
+    private static final float PERCENT = 100.0f;
+    private static final float FULL_TURN = (float) (Math.PI * 2.0);
+
+    // Flake variety: small flakes fall slower and flutter more.
+    private static final float SIZE_BASE = 0.65f;
+    private static final float SIZE_FLAKE_GAIN = 0.55f;
+    private static final double FALL_BASE = 0.75;
+    private static final double FALL_FLAKE_GAIN = 0.5;
+    private static final float SWAY_FREQUENCY_MIN = 0.06f;
+    private static final float SWAY_FREQUENCY_SPREAD = 0.08f;
+    private static final float SWAY_AMPLITUDE_BASE = 0.012f;
+    private static final float SWAY_AMPLITUDE_SMALL_GAIN = 0.018f;
+    /** Z sway runs at this share of the X frequency: an ellipse, not a circle. */
+    private static final float SWAY_Z_RATIO = 0.7f;
+    private static final float ALPHA_BASE = 0.75f;
+    private static final float ALPHA_FLAKE_GAIN = 0.25f;
+    /** Extra lifetime beyond the time needed to fall through the radius. */
+    private static final int LIFETIME_MARGIN = 20;
+
+    /** Within this height above the surface the wind is stronger: flakes swirl while settling. */
+    private static final double NEAR_GROUND_BLOCKS = 7.0;
+    private static final float NEAR_GROUND_WIND = 1.3f;
+
     private final float spin;
+    private final double fallSpeed;
+    private final float swayPhase;
+    private final float swayFrequency;
+    private final float swayAmplitude;
+    private float roll;
 
-    @Override
-    protected WeatherKind weatherKind() {
-        return WeatherKind.SNOW;
+    /** Mean fall speed of a flake; emitters use it for wind compensation. */
+    public static double fallSpeed(WeatherSettings settings) {
+        return Math.max(MIN_FALL_SPEED, settings.snow().gravity() * FALL_SPEED_SHARE);
     }
 
-    public SnowFX(World world, double x, double y, double z) {
-        super(world, x, y, z, (float) ModConfig.Snow.size);
-        // lifetime = particleRadius * 5, как в 1.20-оригинале
-        // The old lifetime (radius * 5) ended after about four blocks of travel.
-        // Give slow flakes enough time to reach the ground inside the render radius.
-        this.particleMaxAge = (int) Math.ceil(ModConfig.particleRadius / FALL_SPEED) + 20;
-        this.setUv(DynamicAtlas.frame("snow" + world.rand.nextInt(16)));
-        this.targetAlpha = ModConfig.Snow.opacity / 100.0f;
-        this.particleRed = this.particleGreen = this.particleBlue = 1.0f;
-        this.motionY = -FALL_SPEED;
-        boolean storm = world.isThundering();
-        this.spin = (float) (ModConfig.Snow.rotationAmount
-                * (storm ? ModConfig.Snow.stormRotationAmount : 1.0)
-                * (world.rand.nextBoolean() ? 1 : -1));
-        this.roll = world.rand.nextFloat() * (float) Math.PI * 2;
-        this.particleRed = this.particleGreen = this.particleBlue = 1.0f;
-    }
+    /** Refilled every tick: sampling the wind must not allocate per flake. */
+    private final WindVector windSample = new WindVector();
 
-    @Override
-    public void onUpdate() {
-        // Move first. The center must cross the surface before the flake dies.
-        this.motionY = -FALL_SPEED;
-        super.onUpdate();
-        if (this.isDead) return;
-        this.roll += this.spin;
-
-        int surface = this.worldObj.getPrecipitationHeight(
-                (int) this.posX, (int) this.posZ);
-        if (this.posY <= surface) {
-            this.posY = surface;
-            this.prevPosY = surface;
-            this.setDead();
-            return;
-        }
-
-        // до земли ≤7 блоков: плавно (×0.75/тик) подходим к терминальной −0.12 —
-        // без резкого клампа и часового зависания над поверхностью; выше — разгон
-        int bx = (int) this.posX;
-        int bz = (int) this.posZ;
-        int ground = 0;
-        for (int dy = 1; dy <= 7; dy++) {
-            if (this.worldObj.getBlock(bx, (int) this.posY - dy, bz).isOpaqueCube()) {
-                ground = dy;
-                break;
-            }
-        }
-        if (ground > 0) {
-            this.motionY = Math.max(-0.12f, (float) this.motionY * 0.75f);
-        }
-
-        // ветер из локального поля: у земли чуть сильнее — лёгкое колыхание при оседании
-        float mag = (float) (ModConfig.Snow.gravity * (this.worldObj.isThundering()
-                ? ModConfig.Snow.stormWindStrength : ModConfig.Snow.windStrength));
-        if (ModConfig.yLevelWindAdjustment) {
-            mag *= ClientStuff.yLevelWindAdjustment(this.posY);
-        }
-        float[] w = WindField.wind(this.posX, this.posZ, ground > 0 ? mag * 1.3f : mag);
-        this.motionX = w[0];
-        this.motionZ = w[1];
-
-        Block at = this.worldObj.getBlock((int) this.posX, (int) this.posY, (int) this.posZ);
-        if (at.isOpaqueCube()) {
-            this.setDead();
-            return;
-        }
-        // под прикрытием снежинка тает — гасим альфу
-        Block above2 = this.worldObj.getBlock((int) this.posX, (int) (this.posY + 2.0), (int) this.posZ);
-        if (above2.isOpaqueCube()) {
-            this.particleAlpha = Math.min(this.particleAlpha, 0.1f);
-        }
+    public SnowFX(ParticleEnvironment env, double x, double y, double z) {
+        super(env, x, y, z, (float) env.settings().snow().size());
+        Random random = env.random();
+        float flake = random.nextFloat();
+        this.scale *= SIZE_BASE + SIZE_FLAKE_GAIN * flake;
+        this.fallSpeed = fallSpeed(settings) * (FALL_BASE + FALL_FLAKE_GAIN * flake);
+        this.swayPhase = random.nextFloat() * FULL_TURN;
+        this.swayFrequency = SWAY_FREQUENCY_MIN + random.nextFloat() * SWAY_FREQUENCY_SPREAD;
+        this.swayAmplitude = SWAY_AMPLITUDE_BASE + (1.0f - flake) * SWAY_AMPLITUDE_SMALL_GAIN;
+        // Slow flakes need enough time to reach the ground inside the radius.
+        this.maxAge = (int) Math.ceil(settings.particleRadius() / fallSpeed) + LIFETIME_MARGIN;
+        this.sprite = env.sprites().snowFlakes().get(random.nextInt(env.sprites().snowFlakes().size()));
+        this.targetAlpha = settings.snow().opacity() / PERCENT * (ALPHA_BASE + ALPHA_FLAKE_GAIN * flake);
+        this.motionY = -fallSpeed;
+        boolean storm = env.world().isThundering();
+        this.spin = (float) (settings.snow().rotationAmount()
+                * (storm ? settings.snow().stormRotationAmount() : 1.0)
+                * (random.nextBoolean() ? 1 : -1));
+        this.roll = random.nextFloat() * FULL_TURN;
     }
 
     @Override
-    protected boolean shouldFadeOnBiomeChange() {
+    public ParticleKind kind() {
+        return ParticleKind.SNOW;
+    }
+
+    @Override
+    protected boolean fadesOnBiomeChange() {
         return false;
     }
 
     @Override
-    protected boolean despawnOutsideEmitter() {
+    protected boolean despawnsOutsideEmitter() {
         return true;
     }
 
+    @Override
+    public void update() {
+        // Move first: the centre must cross the surface before the flake dies.
+        motionY = -fallSpeed;
+        super.update();
+        if (isDead()) return;
+        roll += spin;
+
+        int surface = env.view().surface(floor(x), floor(z));
+        boolean known = surface != WorldView.UNKNOWN_SURFACE;
+        if (known && y <= surface) {
+            y = prevY = surface;
+            kill();
+            return;
+        }
+
+        float strength = (float) (settings.snow().gravity() * (env.world().isThundering()
+                ? settings.snow().stormWindStrength() : settings.snow().windStrength()));
+        if (settings.yLevelWindAdjustment()) strength *= WindField.heightFactor(y);
+        if (known && y - surface <= NEAR_GROUND_BLOCKS) strength *= NEAR_GROUND_WIND;
+        WindVector wind = env.wind().sample(x, z, strength, windSample);
+        // Flutter: a slow elliptic sway on top of the wind.
+        float phase = swayPhase + age * swayFrequency;
+        motionX = wind.x() + Math.cos(phase) * swayAmplitude;
+        motionZ = wind.z() + Math.sin(phase * SWAY_Z_RATIO) * swayAmplitude;
+    }
 
     @Override
-    public void renderParticle(Tessellator tes, float partialTicks,
-            float rotX, float rotXZ, float rotZ, float rotYZ, float rotXY) {
-        // квад 2×size блоков (~0.8 при size=0.4): хлопья маленькие, билборд
-        // «ребром» не выглядит даже при горизонтальном взгляде
-        renderBillboard(tes, partialTicks, rotX, rotXZ, rotZ, rotYZ, rotXY,
-                this.particleScale, this.particleScale, this.roll);
+    public void render(RenderFrame frame, QuadWriter quads) {
+        // A 2 x size quad: small flakes, so a billboard seen edge-on never shows.
+        if (!beginQuad(quads, edgeFade(frame))) return;
+        quads.billboard(relX(frame), relY(frame), relZ(frame), scale, scale, roll, sprite);
     }
 }

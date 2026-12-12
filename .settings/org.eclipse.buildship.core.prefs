@@ -1,0 +1,13 @@
+arguments=--init-script C\:\\Users\\detro\\AppData\\Local\\JDTLS\\1.54.0\\configuration\\org.eclipse.osgi\\58\\0\\.cp\\gradle\\init\\init.gradle --init-script C\:/Users/detro/.gradle/init.d/java8.init.gradle
+auto.sync=true
+build.scans.enabled=false
+connection.gradle.distribution=GRADLE_DISTRIBUTION(WRAPPER)
+connection.project.dir=
+eclipse.preferences.version=1
+gradle.user.home=C\:/Users/detro/.gradle
+java.home=C\:/Program Files/Eclipse Adoptium/jdk-8.0.442.6-hotspot
+jvm.arguments=
+offline.mode=false
+override.workspace.settings=true
+show.console.view=true
+show.executions.view=true

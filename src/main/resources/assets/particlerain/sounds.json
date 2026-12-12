@@ -7,36 +7,317 @@
       "particlerain:weather/snow-04",
       "particlerain:weather/snow-05",
       "particlerain:weather/snow-06"
-    ]
+    ],
+    "category": "weather"
   },
   "weather.snow.above": {
     "sounds": [
       "particlerain:weather/snow-01",
-	  "particlerain:weather/snow-02",
-	  "particlerain:weather/snow-03",
-	  "particlerain:weather/snow-04",
-	  "particlerain:weather/snow-05",
-	  "particlerain:weather/snow-06"
-    ]
+      "particlerain:weather/snow-02",
+      "particlerain:weather/snow-03",
+      "particlerain:weather/snow-04",
+      "particlerain:weather/snow-05",
+      "particlerain:weather/snow-06"
+    ],
+    "category": "weather"
   },
   "weather.sandstorm": {
     "sounds": [
       "particlerain:weather/sandstorm-01",
-	  "particlerain:weather/sandstorm-02",
-	  "particlerain:weather/sandstorm-03",
-	  "particlerain:weather/sandstorm-04",
-	  "particlerain:weather/sandstorm-05",
-	  "particlerain:weather/sandstorm-06"
-    ]
+      "particlerain:weather/sandstorm-02",
+      "particlerain:weather/sandstorm-03",
+      "particlerain:weather/sandstorm-04",
+      "particlerain:weather/sandstorm-05",
+      "particlerain:weather/sandstorm-06"
+    ],
+    "category": "weather"
   },
   "weather.sandstorm.above": {
     "sounds": [
       "particlerain:weather/sandstormabove-01",
-	  "particlerain:weather/sandstormabove-02",
-	  "particlerain:weather/sandstormabove-03",
-	  "particlerain:weather/sandstormabove-04",
-	  "particlerain:weather/sandstormabove-05",
-	  "particlerain:weather/sandstormabove-06"
+      "particlerain:weather/sandstormabove-02",
+      "particlerain:weather/sandstormabove-03",
+      "particlerain:weather/sandstormabove-04",
+      "particlerain:weather/sandstormabove-05",
+      "particlerain:weather/sandstormabove-06"
+    ],
+    "category": "weather"
+  },
+  "weather.rain": {
+    "category": "weather",
+    "sounds": [
+      {
+        "name": "particlerain:weather/weatherglass/rain1",
+        "weight": 20,
+        "volume": 0.85,
+        "pitch": 0.96
+      },
+      {
+        "name": "particlerain:weather/weatherglass/rain2",
+        "weight": 20,
+        "volume": 0.85,
+        "pitch": 1.0
+      },
+      {
+        "name": "particlerain:weather/weatherglass/rain3",
+        "weight": 20,
+        "volume": 0.85,
+        "pitch": 1.04
+      },
+      {
+        "name": "particlerain:weather/weatherglass/rain4",
+        "weight": 20,
+        "volume": 0.85,
+        "pitch": 0.98
+      },
+      {
+        "name": "particlerain:weather/weatherglass/rain5",
+        "weight": 20,
+        "volume": 0.85,
+        "pitch": 1.02
+      },
+      {
+        "name": "particlerain:weather/weatherglass/rain6",
+        "weight": 20,
+        "volume": 0.85,
+        "pitch": 0.96
+      },
+      {
+        "name": "particlerain:weather/weatherglass/rain7",
+        "weight": 20,
+        "volume": 0.85,
+        "pitch": 1.0
+      },
+      {
+        "name": "particlerain:weather/weatherglass/rain8",
+        "weight": 20,
+        "volume": 0.85,
+        "pitch": 1.04
+      },
+      {
+        "name": "particlerain:weather/weatherglass/wind-in-leaves",
+        "weight": 10,
+        "volume": 0.85,
+        "stream": true
+      },
+      {
+        "name": "particlerain:weather/weatherglass/heavy-wind",
+        "weight": 20,
+        "volume": 1.0,
+        "stream": true
+      },
+      {
+        "name": "particlerain:weather/weatherglass/rain10",
+        "weight": 20,
+        "volume": 0.85,
+        "pitch": 0.98
+      }
+    ]
+  },
+  "weather.rain.above": {
+    "category": "weather",
+    "sounds": [
+      {
+        "name": "particlerain:weather/weatherglass/rain1",
+        "weight": 15,
+        "volume": 0.75,
+        "pitch": 0.97
+      },
+      {
+        "name": "particlerain:weather/weatherglass/rain8",
+        "weight": 10,
+        "volume": 0.7,
+        "pitch": 1.0,
+        "stream": true
+      },
+      {
+        "name": "particlerain:weather/weatherglass/rain9",
+        "weight": 15,
+        "volume": 0.75,
+        "pitch": 1.03
+      },
+      {
+        "name": "particlerain:weather/weatherglass/rain3",
+        "weight": 15,
+        "volume": 0.75,
+        "pitch": 0.97
+      },
+      {
+        "name": "particlerain:weather/weatherglass/wind-in-leaves",
+        "weight": 10,
+        "volume": 0.5,
+        "stream": true
+      },
+      {
+        "name": "particlerain:weather/weatherglass/heavy-wind",
+        "weight": 15,
+        "volume": 0.55
+      },
+      {
+        "name": "particlerain:weather/weatherglass/rain10",
+        "weight": 15,
+        "volume": 0.75,
+        "pitch": 1.0
+      }
+    ]
+  },
+  "weather.rain.glass": {
+    "category": "weather",
+    "sounds": [
+      {
+        "name": "particlerain:weather/weatherglass/rain1",
+        "weight": 20,
+        "volume": 0.85,
+        "pitch": 0.96
+      },
+      {
+        "name": "particlerain:weather/weatherglass/rain2",
+        "weight": 20,
+        "volume": 0.85,
+        "pitch": 1.0
+      },
+      {
+        "name": "particlerain:weather/weatherglass/rain3",
+        "weight": 20,
+        "volume": 0.85,
+        "pitch": 1.04
+      },
+      {
+        "name": "particlerain:weather/weatherglass/rain4",
+        "weight": 20,
+        "volume": 0.85,
+        "pitch": 0.98
+      },
+      {
+        "name": "particlerain:weather/weatherglass/rain5",
+        "weight": 20,
+        "volume": 0.85,
+        "pitch": 1.02
+      },
+      {
+        "name": "particlerain:weather/weatherglass/rain6",
+        "weight": 20,
+        "volume": 0.85,
+        "pitch": 0.96
+      },
+      {
+        "name": "particlerain:weather/weatherglass/rain7",
+        "weight": 20,
+        "volume": 0.85,
+        "pitch": 1.0
+      },
+      {
+        "name": "particlerain:weather/weatherglass/rain8",
+        "weight": 20,
+        "volume": 0.85,
+        "pitch": 1.04
+      },
+      {
+        "name": "particlerain:weather/weatherglass/rain10",
+        "weight": 20,
+        "volume": 0.85,
+        "pitch": 0.98
+      }
+    ]
+  },
+  "weather.thunder": {
+    "category": "weather",
+    "sounds": [
+      {
+        "name": "particlerain:weather/weatherglass/howling-wind",
+        "weight": 10,
+        "volume": 0.5,
+        "stream": true
+      },
+      {
+        "name": "particlerain:weather/weatherglass/thunder1",
+        "weight": 20,
+        "volume": 0.95,
+        "pitch": 0.9
+      },
+      {
+        "name": "particlerain:weather/weatherglass/thunder2",
+        "weight": 20,
+        "volume": 1.1,
+        "pitch": 1.08
+      },
+      {
+        "name": "particlerain:weather/weatherglass/thunder3",
+        "weight": 20,
+        "volume": 0.95,
+        "pitch": 0.9
+      },
+      {
+        "name": "particlerain:weather/weatherglass/thunder4",
+        "weight": 20,
+        "volume": 1.1,
+        "pitch": 1.08
+      },
+      {
+        "name": "particlerain:weather/weatherglass/thunder5",
+        "weight": 20,
+        "volume": 0.95,
+        "pitch": 0.9
+      },
+      {
+        "name": "particlerain:weather/weatherglass/thunder6",
+        "weight": 20,
+        "volume": 1.1,
+        "pitch": 1.08
+      },
+      {
+        "name": "particlerain:weather/weatherglass/storm-close",
+        "weight": 10,
+        "volume": 0.78,
+        "stream": true
+      },
+      {
+        "name": "particlerain:weather/weatherglass/storm-away",
+        "weight": 10,
+        "volume": 0.78,
+        "stream": true
+      }
+    ]
+  },
+  "weather.lightning.impact": {
+    "category": "weather",
+    "sounds": [
+      {
+        "name": "particlerain:weather/weatherglass/impact/crack1",
+        "weight": 10,
+        "volume": 1.5,
+        "pitch": 1.0
+      },
+      {
+        "name": "particlerain:weather/weatherglass/impact/crack2",
+        "weight": 10,
+        "volume": 1.5,
+        "pitch": 0.93
+      },
+      {
+        "name": "particlerain:weather/weatherglass/impact/crack3",
+        "weight": 10,
+        "volume": 1.5,
+        "pitch": 1.07
+      },
+      {
+        "name": "particlerain:weather/weatherglass/impact/crack4",
+        "weight": 10,
+        "volume": 1.5,
+        "pitch": 0.9
+      },
+      {
+        "name": "particlerain:weather/weatherglass/impact/crack5",
+        "weight": 10,
+        "volume": 1.5,
+        "pitch": 1.05
+      },
+      {
+        "name": "particlerain:weather/weatherglass/impact/crack6",
+        "weight": 10,
+        "volume": 1.5,
+        "pitch": 0.97
+      }
     ]
   }
 }

@@ -1,186 +1,246 @@
 package com.garden.weather.particle.rain;
 
-import com.garden.weather.particle.*;
-import com.garden.weather.particle.atmospheric.*;
-import com.garden.weather.particle.dust.*;
-import com.garden.weather.particle.fog.*;
-import com.garden.weather.particle.marker.*;
-import com.garden.weather.particle.rain.*;
-import com.garden.weather.particle.snow.*;
-import com.garden.weather.particle.water.*;
-
-import com.garden.weather.ModConfig;
-import com.garden.weather.client.effects.ClientStuff;
-import com.garden.weather.client.render.DynamicAtlas;
-import com.garden.weather.client.effects.ParticleManager;
-import com.garden.weather.client.effects.WeatherParticleSpawner;
 import com.garden.weather.client.wind.WindField;
-import net.minecraft.block.Block;
-import net.minecraft.block.material.Material;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.Tessellator;
-import net.minecraft.world.World;
+import com.garden.weather.client.wind.WindVector;
+import com.garden.weather.client.world.WorldView;
+import com.garden.weather.client.world.climate.PrecipitationType;
+import com.garden.weather.particle.Particle;
+import com.garden.weather.particle.ParticleEnvironment;
+import com.garden.weather.particle.ParticleKind;
+import com.garden.weather.particle.atmospheric.StreakFX;
+import com.garden.weather.particle.render.QuadWriter;
+import com.garden.weather.particle.render.RenderFrame;
+import com.garden.weather.particle.water.RippleFX;
+import com.garden.weather.particle.water.SplashFX;
+
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockGlass;
+import net.minecraft.block.BlockLeavesBase;
+import net.minecraft.block.material.Material;
 
+import java.util.Random;
+
+/**
+ * Raindrop: a motion-blurred streak falling with the local wind.
+ * Hits the snapshot surface (array read); the block world is read only when
+ * the drop crosses into a column that rises above it, to find walls.
+ */
 @SideOnly(Side.CLIENT)
-public class RainFX extends WeatherParticle {
+public class RainFX extends Particle {
+
+    private static final int MAX_AGE = 400;
+    /** A drop lives 5..15 ticks: a 20-tick fade-in kept it at a third of its opacity. */
+    private static final int FADE_IN_TICKS = 3;
+    private static final float PERCENT = 100.0f;
+
+    // Drop size variety: big drops are brighter, faster and longer.
+    private static final float ALPHA_BASE = 0.6f;
+    private static final float ALPHA_DROP_GAIN = 0.4f;
+    private static final float SPEED_BASE = 0.85f;
+    private static final float SPEED_DROP_GAIN = 0.3f;
+    /** Motion-blur length: the distance covered in about 0.6 tick. */
+    private static final float STREAK_SHARE = 0.5f;
+    private static final float STREAK_BASE = 0.5f;
+    private static final float STREAK_SPREAD = 0.25f;
+    private static final float WIDTH_BASE = 0.018f;
+    private static final float WIDTH_DROP_GAIN = 0.008f;
+
+    /** Full-width line frames; "streak" kept a 1px line in a 16px tile and flickered. */
+
+    // Rendering.
+    /** Minimum half-width per block of camera distance (~1.5 px at 1080p, FOV 70). */
+    private static final float PIXEL_HALF_WIDTH = 0.0009f;
+    /** Thin far drops trade width for alpha, but keep at least this share. */
+    private static final float MIN_THIN_ALPHA = 0.3f;
+    /** Drops passing through the camera would flash as huge quads. */
+    private static final float NEAR_CAMERA_START = 0.6f;
+    private static final float NEAR_CAMERA_RANGE = 1.2f;
+
+    // Impact.
+    private static final double MIN_SPLASH_RADIUS = 8.0;
+    private static final double SPLASH_RADIUS_SHARE = 1.10;
+    private static final double LIQUID_IMPACT_LIFT = 0.012;
+    private static final double SOLID_IMPACT_LIFT = 0.01;
+    /** splashDensity is 0..10: 5 = one ripple and a crown for every second drop. */
+    private static final int MAX_SPLASH_DENSITY = 10;
+    private static final float RIPPLES_AT_FULL_DENSITY = 2.0f;
+    private static final double RIPPLE_SPREAD = 0.55;
+    private static final double RIPPLE_LIFT = 0.005;
+    private static final int CROWN_DROPS_ON_LIQUID = 3;
+    private static final int CROWN_DROPS_ON_SOLID = 4;
+    /** The crown loses this many drops at the far edge of the splash radius. */
+    private static final float CROWN_FAR_LOSS = 2.0f;
+    private static final int MIN_CROWN_DROPS = 1;
+    private static final double CROWN_SPREAD = 0.38;
+    private static final double CROWN_HEIGHT_SPREAD = 0.05;
+    private static final double BLOCK_CENTER = 0.5;
+
     private final float windX;
     private final float windZ;
+    private final float streakHalfLength;
+    private final float halfWidth;
 
-    @Override
-    protected WeatherKind weatherKind() {
-        return WeatherKind.RAIN;
-    }
+    public RainFX(ParticleEnvironment env, double x, double y, double z) {
+        super(env, x, y, z, (float) env.settings().rain().size());
+        Random random = env.random();
+        this.maxAge = MAX_AGE;
+        this.fadeInTicks = FADE_IN_TICKS;
+        float drop = random.nextFloat();
+        this.targetAlpha = settings.rain().opacity() / PERCENT * (ALPHA_BASE + ALPHA_DROP_GAIN * drop);
+        float speed = (float) settings.rain().gravity() * (SPEED_BASE + SPEED_DROP_GAIN * drop);
+        this.streakHalfLength = speed * scale * STREAK_SHARE * (STREAK_BASE + STREAK_SPREAD * random.nextFloat());
+        this.halfWidth = scale * (WIDTH_BASE + WIDTH_DROP_GAIN * drop);
 
-    public RainFX(World world, double x, double y, double z) {
-        super(world, x, y, z, (float) ModConfig.Rain.size);
-        this.particleMaxAge = 400;
-        this.targetAlpha = ModConfig.Rain.opacity / 100.0f;
-        // полоса дождя рисуется кадром "streak" из динамического атласа:
-        // лента weather_rain.png 16x256 без .mcmeta не сшивается в атлас блоков 1.7.10
-        String frame = ModConfig.Rain.grainTransparency
-                ? "streak" + world.rand.nextInt(8) : "streak";
-        this.setUv(DynamicAtlas.frame(frame));
-        boolean storm = world.isThundering();
-        // модуль как в 1.20-оригинале (gravity × windStrength), направление —
-        // из локального поля ветра: согласованное по всей области вокруг игрока
-        double wind = ModConfig.Rain.gravity
-                * (storm ? ModConfig.Rain.stormWindStrength : ModConfig.Rain.windStrength);
-        float[] w = WindField.wind(x, z, (float) wind);
-        double wx = w[0];
-        double wz = w[1];
-        if (ModConfig.yLevelWindAdjustment) {
-            float adj = ClientStuff.yLevelWindAdjustment(y);
-            wx *= adj;
-            wz *= adj;
-        }
-        this.windX = (float) wx;
-        this.windZ = (float) wz;
-        this.motionX = wx;
-        this.motionZ = wz;
-        this.motionY = -ModConfig.Rain.gravity;
-        ClientStuff.applyWaterTint(this, world, x, z);
-    }
+        this.sprite = settings.rain().grainTransparency()
+                ? env.sprites().grainyRain().get(random.nextInt(env.sprites().grainyRain().size()))
+                : env.sprites().rainLine().first();
+        if (this.sprite == null) this.sprite = env.sprites().streak().first();
 
-    @Override
-    public void onUpdate() {
-        super.onUpdate();
-        if (this.isDead) return;
-
-        // Do not early-return merely because terrain is close below the drop.
-        // The old posY-2 opaque check swallowed the collision window: drops
-        // became invisible and kept moving through the ground before splash()
-        // could ever run. Impact detection below is now authoritative.
-
-        int nx = (int) (this.posX + this.motionX);
-        int ny = (int) (this.posY + this.motionY);
-        int nz = (int) (this.posZ + this.motionZ);
-        Block hit = this.worldObj.getBlock(nx, ny, nz);
-        if (hit.getMaterial().isLiquid() || hit.isOpaqueCube()) {
-            if (WeatherParticleSpawner.isSnowBiome(
-                    (net.minecraft.client.multiplayer.WorldClient) this.worldObj, nx, ny, nz)) {
-                this.setDead();
-                return;
-            }
-            splash(nx, ny, nz, hit.getMaterial().isLiquid());
-            this.setDead();
-            return;
-        }
-
-        Block side = this.worldObj.getBlock(nx, (int) this.posY, nz);
-        if (side.isOpaqueCube()) {
-            if (ModConfig.doStreakParticles && isGlassOrLeaves(side)) {
-                if (ModConfig.doSplashParticles) {
-                    ParticleManager.add(new SplashFX(this.worldObj,
-                            this.posX, this.posY, this.posZ));
-                }
-                ParticleManager.add(
-                        new StreakFX(this.worldObj, nx + 0.5, this.posY, nz + 0.5,
-                                nx - (int) this.posX, nz - (int) this.posZ));
-            }
-            this.setDead();
-        }
+        // Strength as in the 1.20 original (gravity x windStrength), direction
+        // from the local wind field: coherent across the area around the player.
+        boolean storm = env.world().isThundering();
+        double strength = settings.rain().gravity()
+                * (storm ? settings.rain().stormWindStrength() : settings.rain().windStrength());
+        WindVector wind = env.wind().sample(x, z, (float) strength);
+        float heightFactor = settings.yLevelWindAdjustment() ? WindField.heightFactor(y) : 1.0f;
+        this.windX = wind.x() * heightFactor;
+        this.windZ = wind.z() * heightFactor;
+        this.motionX = windX;
+        this.motionZ = windZ;
+        this.motionY = -speed;
+        env.waterTint().apply(this, x, z);
     }
 
     @Override
-    protected boolean shouldFadeOnBiomeChange() {
+    public ParticleKind kind() {
+        return ParticleKind.RAIN;
+    }
+
+    @Override
+    protected boolean fadesOnBiomeChange() {
         return false;
     }
 
     @Override
-    protected boolean despawnOutsideEmitter() {
+    protected boolean despawnsOutsideEmitter() {
         return true;
     }
 
+    @Override
+    public void update() {
+        super.update();
+        if (isDead()) return;
 
-    private boolean isGlassOrLeaves(Block block) {
-        return block instanceof net.minecraft.block.BlockGlass
-                || block instanceof net.minecraft.block.BlockLeavesBase
-                || block.isOpaqueCube() && block.getMaterial() == Material.leaves;
-    }
+        WorldView view = env.view();
+        int column = floor(x), row = floor(z);
+        int nextX = floor(x + motionX), nextZ = floor(z + motionZ);
+        int surface = view.surface(nextX, nextZ);
+        if (surface == WorldView.UNKNOWN_SURFACE) return;
 
-    private void splash(int x, int y, int z, boolean liquid) {
-        Minecraft mc = Minecraft.getMinecraft();
-        if (mc.thePlayer == null) return;
-
-        double dx = this.posX - mc.thePlayer.posX;
-        double dz = this.posZ - mc.thePlayer.posZ;
-        double visibleRadius = Math.max(8.0, ModConfig.particleRadius * 1.10);
-        double distanceSq = dx * dx + dz * dz;
-        if (distanceSq > visibleRadius * visibleRadius) {
+        if (y >= surface) {
+            // Open sky: the only possible hit is the column top (array read).
+            if (y + motionY < surface) {
+                if (view.precipitation(nextX, nextZ) != PrecipitationType.SNOW) {
+                    impact(surface, view.isLiquidSurface(nextX, nextZ));
+                }
+                kill();
+            }
             return;
         }
+        // Below the column top: a wall ahead or an overhang above. The
+        // snapshot knows only the top, so the real blocks decide.
+        if ((nextX != column || nextZ != row) && hitWall(nextX, floor(y), nextZ, column, row)) return;
+        int nextY = floor(y + motionY);
+        Block below = env.block(nextX, nextY, nextZ);
+        boolean liquid = below.getMaterial().isLiquid();
+        if (liquid || below.isOpaqueCube()) {
+            impact(nextY + 1, liquid);
+            kill();
+        }
+    }
 
-        double impactY = liquid ? liquidSurfaceY(x, y, z) + 0.012 : y + 1.01;
+    /** A drop hitting glass stops here. The glass weather layer handles runoff. */
+    private boolean hitWall(int wallX, int wallY, int wallZ, int column, int row) {
+        Block wall = env.block(wallX, wallY, wallZ);
+        if (!wall.isOpaqueCube() && !isGlassOrLeaves(wall)) return false;
+        if (settings.doStreakParticles() && isLeaves(wall)) {
+            if (settings.doSplashParticles()) {
+                env.sink().add(new SplashFX(env, x, y, z));
+            }
+            env.sink().add(new StreakFX(env, wallX + BLOCK_CENTER, y, wallZ + BLOCK_CENTER,
+                    wallX - column, wallZ - row));
+        }
+        kill();
+        return true;
+    }
 
-        if (liquid && ModConfig.doRippleParticles) {
-            int n = Math.max(1, Math.min(4, ModConfig.Rain.splashDensity));
-            for (int i = 0; i < n; i++) {
-                ParticleManager.add(new RippleFX(this.worldObj,
-                        this.posX + this.rand.nextDouble() * 0.55 - 0.275,
-                        impactY + 0.005,
-                        this.posZ + this.rand.nextDouble() * 0.55 - 0.275));
+    private static boolean isGlassOrLeaves(Block block) {
+        return block instanceof BlockGlass || isLeaves(block);
+    }
+
+    private static boolean isLeaves(Block block) {
+        return block instanceof BlockLeavesBase || block.getMaterial() == Material.leaves;
+    }
+
+    private void impact(int surface, boolean liquid) {
+        double dx = x - camera.x();
+        double dz = z - camera.z();
+        double visibleRadius = Math.max(MIN_SPLASH_RADIUS, settings.particleRadius() * SPLASH_RADIUS_SHARE);
+        double distanceSq = dx * dx + dz * dz;
+        if (distanceSq > visibleRadius * visibleRadius) return;
+
+        Random random = env.random();
+        double impactY = surface + (liquid ? LIQUID_IMPACT_LIFT : SOLID_IMPACT_LIFT);
+        float splashChance = Math.max(0, Math.min(MAX_SPLASH_DENSITY, settings.rain().splashDensity()))
+                / (float) MAX_SPLASH_DENSITY;
+
+        if (liquid && settings.doRippleParticles()) {
+            float expected = splashChance * RIPPLES_AT_FULL_DENSITY;
+            int ripples = (int) expected + (random.nextFloat() < expected - (int) expected ? 1 : 0);
+            for (int i = 0; i < ripples; i++) {
+                env.sink().add(new RippleFX(env,
+                        x + centered(random, RIPPLE_SPREAD), impactY + RIPPLE_LIFT, z + centered(random, RIPPLE_SPREAD)));
             }
         }
 
-        if (!ModConfig.doSplashParticles) return;
-
-        // One impact creates a small crown of visible droplets. Keeping this
-        // in our own renderer makes the splash independent from vanilla
-        // addRainParticles(), which the coremod intentionally disables.
-        double distance = Math.sqrt(distanceSq);
-        float far = (float) Math.min(1.0, distance / visibleRadius);
-        int base = liquid ? 4 : 5;
-        int count = Math.max(2, Math.round(base - far * 1.5f));
+        if (!settings.doSplashParticles() || random.nextFloat() >= splashChance) return;
+        // A small crown of droplets, drawn by this mod: vanilla addRainParticles
+        // is disabled by the coremod.
+        float far = (float) Math.min(1.0, Math.sqrt(distanceSq) / visibleRadius);
+        int base = liquid ? CROWN_DROPS_ON_LIQUID : CROWN_DROPS_ON_SOLID;
+        int count = Math.max(MIN_CROWN_DROPS, Math.round(base - far * CROWN_FAR_LOSS));
         for (int i = 0; i < count; i++) {
-            double ox = (this.rand.nextDouble() - 0.5) * 0.38;
-            double oz = (this.rand.nextDouble() - 0.5) * 0.38;
-            ParticleManager.add(new SplashFX(this.worldObj,
-                    this.posX + ox,
-                    impactY + this.rand.nextDouble() * 0.05,
-                    this.posZ + oz,
-                    this.windX,
-                    this.windZ));
+            env.sink().add(new SplashFX(env,
+                    x + centered(random, CROWN_SPREAD),
+                    impactY + random.nextDouble() * CROWN_HEIGHT_SPREAD,
+                    z + centered(random, CROWN_SPREAD),
+                    windX, windZ));
         }
     }
 
-    /** Return the top face of the liquid column that stopped the drop. */
-    private double liquidSurfaceY(int x, int y, int z) {
-        int top = y;
-        while (top < this.worldObj.getHeight() - 1
-                && this.worldObj.getBlock(x, top + 1, z).getMaterial().isLiquid()) {
-            top++;
-        }
-        return top + 1.0;
+    private static double centered(Random random, double width) {
+        return (random.nextDouble() - 0.5) * width;
     }
 
     @Override
-    public void renderParticle(Tessellator tes, float partialTicks,
-            float rotX, float rotXZ, float rotZ, float rotYZ, float rotXY) {
-        // полоса вдоль падения; квад ~1.4×3.5 блока при size=2: аутентичная
-        // текстура streak.png тонкая (3px из 16), шире растягивать нельзя
-        renderStreak(tes, partialTicks, this.windX, -1.0f, this.windZ,
-                0.35f * this.particleScale, 0.875f * this.particleScale);
+    public void render(RenderFrame frame, QuadWriter quads) {
+        // Thin-line anti-aliasing: never narrower than ~1.5 screen pixels;
+        // the extra width is paid for with alpha, so distant rain reads as
+        // a soft haze instead of flickering sub-pixel lines.
+        float distance = cameraDistance(frame);
+        float minHalfWidth = distance * PIXEL_HALF_WIDTH;
+        float width = halfWidth;
+        float fade = edgeFade(frame);
+        if (width < minHalfWidth) {
+            fade *= Math.max(MIN_THIN_ALPHA, width / minHalfWidth);
+            width = minHalfWidth;
+        }
+        fade *= clamp01((distance - NEAR_CAMERA_START) / NEAR_CAMERA_RANGE);
+        if (!beginQuad(quads, fade)) return;
+        // Aligned with the velocity that advances the drop.
+        quads.streak(relX(frame), relY(frame), relZ(frame),
+                (float) motionX, (float) motionY, (float) motionZ, width, streakHalfLength, sprite);
     }
 }

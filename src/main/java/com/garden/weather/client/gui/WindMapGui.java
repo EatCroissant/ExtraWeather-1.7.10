@@ -1,14 +1,7 @@
 package com.garden.weather.client.gui;
 
-import com.garden.weather.client.camera.*;
-import com.garden.weather.client.command.*;
-import com.garden.weather.client.debug.*;
-import com.garden.weather.client.effects.*;
-import com.garden.weather.client.events.*;
-import com.garden.weather.client.gui.*;
-import com.garden.weather.client.proxy.*;
-import com.garden.weather.client.render.*;
-import com.garden.weather.client.wind.*;
+import com.garden.weather.client.wind.WindField;
+import com.garden.weather.client.wind.WindVector;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -19,8 +12,16 @@ import net.minecraft.client.gui.GuiScreen;
 public final class WindMapGui extends GuiScreen {
     private static final int AREA_SIZE = 256;
     private static final int CHUNKS = 16;
+    private static final float UNIT_STRENGTH = 1.0f;
     private static final int CELL_SIZE = 28;
     private static final int MAP_SIZE = CHUNKS * CELL_SIZE;
+
+    private final WindField wind;
+    private final WindVector sample = new WindVector();
+
+    public WindMapGui(WindField wind) {
+        this.wind = wind;
+    }
 
     @Override
     public void drawScreen(int mouseX, int mouseY, float partialTicks) {
@@ -43,14 +44,14 @@ public final class WindMapGui extends GuiScreen {
             for (int chunkZ = 0; chunkZ < CHUNKS; chunkZ++) {
                 double worldX = areaX + chunkX * 16 + 8;
                 double worldZ = areaZ + chunkZ * 16 + 8;
-                float[] wind = WindField.wind(worldX, worldZ, 1.0f);
-                float speed = (float) Math.sqrt(wind[0] * wind[0] + wind[1] * wind[1]);
+                WindVector cellWind = wind.sample(worldX, worldZ, UNIT_STRENGTH, sample);
+                float speed = cellWind.length();
                 int x = left + chunkX * CELL_SIZE;
                 int y = top + chunkZ * CELL_SIZE;
                 int shade = 45 + Math.min(170, (int) (speed * 170.0f));
                 drawRect(x, y, x + CELL_SIZE - 1, y + CELL_SIZE - 1,
                         (shade << 16) | (shade << 8) | shade);
-                drawArrow(x + CELL_SIZE / 2, y + CELL_SIZE / 2, wind[0], wind[1]);
+                drawArrow(x + CELL_SIZE / 2, y + CELL_SIZE / 2, cellWind.x(), cellWind.z());
             }
         }
         drawString(fontRendererObj, "ESC: close | each cell = one Minecraft chunk (16x16)",

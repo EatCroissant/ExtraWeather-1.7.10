@@ -1,12 +1,16 @@
 package com.garden.weather;
 
-import com.garden.weather.client.proxy.ClientProxy;
-import com.garden.weather.client.render.DynamicAtlas;
+import com.garden.weather.api.wind.WindApi;
+import com.garden.weather.config.ModConfig;
+import com.garden.weather.network.WeatherNetwork;
+import com.garden.weather.server.wind.ServerWind;
+import com.garden.weather.server.wind.WindCommand;
+
 import cpw.mods.fml.common.Mod;
 import cpw.mods.fml.common.SidedProxy;
 import cpw.mods.fml.common.event.FMLInitializationEvent;
-import cpw.mods.fml.common.event.FMLPostInitializationEvent;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
+import cpw.mods.fml.common.event.FMLServerStartingEvent;
 
 @Mod(modid = ExtraWeather.MODID, name = "ExtraWeather",
         version = "0.0.4",
@@ -16,32 +20,31 @@ public class ExtraWeather {
     /** Keep the legacy id so existing worlds and resource lookups remain compatible. */
     public static final String MODID = "particlerain";
 
-    public static int particleCount;
-    public static int rainCount;
-    public static int snowCount;
-    public static int sandCount;
-    public static int fogCount;
-
-    public static boolean canSpawnRain() { return rainCount < ModConfig.maxParticleAmount; }
-    public static boolean canSpawnSnow() { return snowCount < ModConfig.maxParticleAmount; }
-    public static boolean canSpawnSand() { return sandCount < ModConfig.maxParticleAmount; }
-    public static boolean canSpawnFog() { return fogCount < ModConfig.maxParticleAmount; }
-
+    /** Injected by FML; the annotation requires a static field. */
     @SidedProxy(clientSide = "com.garden.weather.client.proxy.ClientProxy",
             serverSide = "com.garden.weather.CommonProxy")
     public static CommonProxy proxy;
 
+    private ModConfig config;
+
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent event) {
-        ModConfig.load(event.getSuggestedConfigurationFile());
+        config = new ModConfig(event.getSuggestedConfigurationFile());
+        config.load();
     }
 
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
-        proxy.init();
+        WeatherNetwork network = new WeatherNetwork();
+        // Server wind exists on the dedicated and the integrated server alike.
+        ServerWind serverWind = new ServerWind(network);
+        serverWind.register();
+        WindApi.bindServer(serverWind);
+        proxy.init(config, network);
     }
 
     @Mod.EventHandler
-    public void postInit(FMLPostInitializationEvent event) {
+    public void serverStarting(FMLServerStartingEvent event) {
+        event.registerServerCommand(new WindCommand());
     }
 }
