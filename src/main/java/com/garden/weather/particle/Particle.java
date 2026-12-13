@@ -75,11 +75,10 @@ public abstract class Particle {
     protected Sprite sprite;
 
     private final float spawnTemperature;
-    private int lightmap;
+    private int lightmap = ParticleEnvironment.OPEN_SKY_LIGHTMAP;
     private int lightBlockX = NO_LIGHT_BLOCK;
     private int lightBlockY;
     private int lightBlockZ;
-    private float ambient = NEUTRAL;
     private boolean dead;
 
     // Path trace for the debug database.
@@ -196,7 +195,6 @@ public abstract class Particle {
         lightBlockY = by;
         lightBlockZ = bz;
         lightmap = env.lightmap(bx, by, bz);
-        ambient = env.ambient(bx, by, bz);
     }
 
     /** Weather can cross biome borders; only particles bound to their source biome fade. */
@@ -265,14 +263,14 @@ public abstract class Particle {
     public abstract void render(RenderFrame frame, QuadWriter quads);
 
     /**
-     * Sets colour and light for the next quads: own colour x ambient light x
-     * {@code shade}, alpha x {@code alphaFactor}. False when nothing would be visible.
+     * Sets colour and light for the next quads: own colour x {@code shade},
+     * alpha x {@code alphaFactor}; day, night and torch light come from the lightmap.
+     * False when nothing would be visible.
      */
     protected final boolean beginQuad(QuadWriter quads, float shade, float alphaFactor) {
         float a = alpha * alphaFactor;
         if (sprite == null || a <= MIN_VISIBLE_ALPHA) return false;
-        float light = ambient * shade;
-        quads.color(red * light, green * light, blue * light, a);
+        quads.color(red * shade, green * shade, blue * shade, a);
         quads.lightmap(lightmap);
         return true;
     }

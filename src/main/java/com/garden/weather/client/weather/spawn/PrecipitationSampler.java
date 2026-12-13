@@ -3,6 +3,7 @@ package com.garden.weather.client.weather.spawn;
 import com.garden.weather.client.camera.ClientCamera;
 import com.garden.weather.client.weather.TickContext;
 import com.garden.weather.client.weather.WeatherSubsystem;
+import com.garden.weather.client.weather.WindDrivenRain;
 import com.garden.weather.client.wind.WindField;
 import com.garden.weather.client.wind.WindVector;
 import com.garden.weather.client.world.WorldView;
@@ -38,6 +39,7 @@ public final class PrecipitationSampler implements WeatherSubsystem {
     private static final double BAND_ABOVE = 12.0;
     /** Particles start this far above the column surface, never inside it. */
     private static final double SURFACE_CLEARANCE = 0.5;
+    private static final double SHELTERED_RAIN_CHANCE = 0.18;
     /** Extra samples per block moved in a tick, so running does not outpace the weather. */
     private static final double MOVEMENT_BOOST_PER_BLOCK = 4.0;
     private static final int MIN_FORCED_DENSITY = 1;
@@ -115,7 +117,7 @@ public final class PrecipitationSampler implements WeatherSubsystem {
             // lined drops up in a grid visible along the axes.
             double distance = radius * Math.sqrt(random.nextDouble());
             double angle = random.nextDouble() * FULL_TURN;
-            sample(camera, camera.posX + Math.cos(angle) * distance, camera.posZ + Math.sin(angle) * distance, storm);
+            sample(world, camera, camera.posX + Math.cos(angle) * distance, camera.posZ + Math.sin(angle) * distance, storm);
         }
     }
 
@@ -140,7 +142,7 @@ public final class PrecipitationSampler implements WeatherSubsystem {
                 : Math.max(0, Math.round(base * world.getRainStrength(CURRENT_FRAME)));
     }
 
-    private void sample(Entity camera, double x, double z, boolean storm) {
+    private void sample(WorldClient world, Entity camera, double x, double z, boolean storm) {
         blend.next();
         PrecipitationType type = view.precipitation(blend.x(x), blend.z(z));
         ColumnEmitter emitter = emitters.get(type);
@@ -151,7 +153,12 @@ public final class PrecipitationSampler implements WeatherSubsystem {
         double bottom = camera.posY - BAND_BELOW;
         double top = camera.posY + BAND_ABOVE;
         if (emitter.startsAboveSurface()) {
-            bottom = Math.max(bottom, view.surface(floor(x), floor(z)) + SURFACE_CLEARANCE);
+            int columnX = floor(x), columnZ = floor(z);
+            int surface = view.surface(columnX, columnZ);
+            if (type == PrecipitationType.RAIN && settings.doRainParticles() && surface > bottom
+                    && random.nextDouble() < SHELTERED_RAIN_CHANCE
+                    && emitShelteredRain(world, emitter, x, z, bottom, top, surface, storm)) return;
+            bottom = Math.max(bottom, surface + SURFACE_CLEARANCE);
             if (bottom >= top) return;
         }
         double y = bottom + random.nextDouble() * (top - bottom);
@@ -168,6 +175,23 @@ public final class PrecipitationSampler implements WeatherSubsystem {
 
         column.set(leadX, y, leadZ, columnX, columnZ, surface, traits.humidity(view.biome(columnX, columnZ)));
         emitter.emit(column);
+    }
+
+    private boolean emitShelteredRain(WorldClient world, ColumnEmitter emitter, double x, double z,
+            double bottom, double top, int surface, boolean storm) {
+        double limit = Math.min(surface - SURFACE_CLEARANCE, top);
+        if (!settings.spawnAboveClouds()) limit = Math.min(limit, settings.cloudHeight());
+        if (limit <= bottom) return false;
+        double y = bottom + random.nextDouble() * (limit - bottom);
+        WindVector drift = wind.sample(x, z, emitter.windStrength(storm), windSample);
+        if (settings.yLevelWindAdjustment()) drift.scale(WindField.heightFactor(y));
+        double fallSpeed = emitter.fallSpeed();
+        if (!WindDrivenRain.reachesSky(world, view, x, y, z, drift.x() / fallSpeed, drift.z() / fallSpeed)) return false;
+
+        int columnX = floor(x), columnZ = floor(z);
+        column.set(x, y, z, columnX, columnZ, surface, traits.humidity(view.biome(columnX, columnZ)));
+        emitter.emit(column);
+        return true;
     }
 
     /**

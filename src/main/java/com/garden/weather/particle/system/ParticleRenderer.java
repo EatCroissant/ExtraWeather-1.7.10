@@ -88,6 +88,9 @@ public final class ParticleRenderer implements BeforeTranslucentRenderer {
         GL11.glDepthMask(false);
         GL11.glAlphaFunc(GL11.GL_GREATER, WEATHER_ALPHA_CUTOFF);
         GL11.glDisable(GL11.GL_CULL_FACE);
+        // Vanilla turns the lightmap off before the translucent stage; without it
+        // each quad's brightness is ignored and rain glows at night.
+        mc.entityRenderer.enableLightmap(partialTicks);
         try {
             for (TextureLayer layer : TextureLayer.values()) {
                 drawLayer(mc, live, layer, frame, quads);
@@ -101,6 +104,7 @@ public final class ParticleRenderer implements BeforeTranslucentRenderer {
                 }
             }
         } finally {
+            mc.entityRenderer.disableLightmap(partialTicks);
             GL11.glColorMask(true, true, true, true);
             GL11.glAlphaFunc(GL11.GL_GREATER, VANILLA_ALPHA_CUTOFF);
             GL11.glDepthMask(true);

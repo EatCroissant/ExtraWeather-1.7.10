@@ -2,6 +2,7 @@ package com.garden.weather.client.weather.glass;
 
 import com.garden.weather.client.weather.TickContext;
 import com.garden.weather.client.weather.WeatherSubsystem;
+import com.garden.weather.client.weather.WindDrivenRain;
 import com.garden.weather.client.wind.WindField;
 import com.garden.weather.client.wind.WindVector;
 import com.garden.weather.client.world.ChunkGeometry;
@@ -20,12 +21,12 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.Vec3;
+import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
-import java.util.Collections;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -79,6 +80,8 @@ public final class GlassWeather implements WeatherSubsystem {
     /** Frost above its level in the cold recedes slowly; out of the cold it melts. */
     private static final float FROST_RECEDE = 0.002f;
     private static final float FROST_MELT = 0.016f;
+    /** Limit retained render geometry per chunk. The position index still includes all glass. */
+    private static final int MAX_DISTANT_SURFACES_PER_CHUNK = 128;
     /** A face that gets or loses its roof changes over four seconds, not at once. */
     private static final float EXPOSURE_EASE = 1f / 80f;
     /** Rim edges appear and disappear over three seconds when windows join or split. */
@@ -142,8 +145,13 @@ public final class GlassWeather implements WeatherSubsystem {
     private final WeatherSettings settings;
     private final WindField wind;
     private final WindVector airflow = new WindVector();
+    private final WindVector rainDrift = new WindVector();
     private final Random random = new Random();
     private final Map<Long, GlassSurface> glass = new HashMap<>();
+    private final Map<Long, GlassSurface> rimGeometry = new HashMap<>();
+    private final GlassChunkIndex glassIndex;
+    private final GlassMeshFrost meshFrost = new GlassMeshFrost();
+    private final List<GlassSurface> renderSurfaces = new ArrayList<>();
     private final List<GlassSurface> connectedGlass = new ArrayList<>();
     private final int[] climateVotes = new int[CLIMATES.length];
     final List<Drop> drops = new ArrayList<>();
@@ -154,7 +162,6 @@ public final class GlassWeather implements WeatherSubsystem {
 
     private WorldClient world;
     private int scanIndex, centerX, centerY, centerZ;
-    private boolean hasPatterns;
     private long nextClimateTick;
     private long climateEpoch;
     private long nextBreathTick;
@@ -167,6 +174,7 @@ public final class GlassWeather implements WeatherSubsystem {
     public GlassWeather(ChunkPresence chunks, WorldView climateView, BiomeTraits traits,
             WeatherSettings settings, WindField wind) {
         this.chunks = chunks;
+        this.glassIndex = new GlassChunkIndex(chunks);
         this.climateView = climateView;
         this.traits = traits;
         this.settings = settings;
@@ -183,6 +191,7 @@ public final class GlassWeather implements WeatherSubsystem {
         if (ctx.world() != world) {
             reset();
             world = ctx.world();
+            if (!world.provider.hasNoSky) glassIndex.bind(world);
         }
         if (world.provider.hasNoSky) return;
         Entity camera = ctx.view();
@@ -191,8 +200,8 @@ public final class GlassWeather implements WeatherSubsystem {
         centerZ = MathHelper.floor_double(camera.posZ);
         if (Math.abs(centerX - passX) > PASS_DRIFT || Math.abs(centerZ - passZ) > PASS_DRIFT) scannedAround = false;
         rain = settings.alwaysRaining() ? 1f : world.getRainStrength(1f);
-        scan();
         dropOldSurfaces();
+        scan();
         if (ctx.tick() >= nextClimateTick) {
             updateClimate();
             nextClimateTick = ctx.tick() + CLIMATE_INTERVAL;
@@ -211,7 +220,7 @@ public final class GlassWeather implements WeatherSubsystem {
         flakes.removeIf(flake -> {
             if (!contains(flake.glass, flake.face)) return true;
             // Out of the snow or under a new roof the flakes melt away instead of vanishing.
-            if ((flake.glass.climate != PrecipitationType.SNOW || !flake.face.exposed)
+            if ((flake.face.exposureClimate != PrecipitationType.SNOW || !flake.face.exposed)
                     && flake.age < flake.life - Flake.FADE_TICKS) {
                 flake.age = flake.life - Flake.FADE_TICKS;
             }
@@ -226,7 +235,7 @@ public final class GlassWeather implements WeatherSubsystem {
 
         float rainDensity = rain * settings.rain().glassDensity() / 100f;
         wind.sample(camera.posX, camera.posZ, 1f, airflow);
-        hasPatterns = false;
+        boolean hasPatterns = false;
         int solids = 0;
         for (GlassSurface surface : glass.values()) {
             if (surface.solid) {
@@ -237,6 +246,13 @@ public final class GlassWeather implements WeatherSubsystem {
             }
         }
         solidSurfaces = solids;
+        glassIndex.tick(world, ChunkGeometry.chunk(centerX), ChunkGeometry.chunk(centerZ), ctx.tick(),
+                DistantGeometry::new);
+        renderSurfaces.clear();
+        glassIndex.collect(world, renderSurfaces, glass, this::updateDistantFrost);
+        if (!renderSurfaces.isEmpty() || hasPatterns || !drops.isEmpty() || !edgeDrops.isEmpty() || !impacts.isEmpty()
+                || !flakes.isEmpty() || !breaths.isEmpty()) renderSurfaces.addAll(glass.values());
+        meshFrost.tick(world, ctx.tick(), this, renderSurfaces);
     }
 
     @Override
@@ -245,10 +261,13 @@ public final class GlassWeather implements WeatherSubsystem {
         scanIndex = 0;
         nextClimateTick = 0;
         nextBreathTick = 0;
-        hasPatterns = false;
         scannedAround = false;
         solidSurfaces = 0;
         glass.clear();
+        rimGeometry.clear();
+        glassIndex.clear();
+        meshFrost.clear();
+        renderSurfaces.clear();
         drops.clear();
         edgeDrops.clear();
         impacts.clear();
@@ -256,10 +275,20 @@ public final class GlassWeather implements WeatherSubsystem {
         breaths.clear();
     }
 
-    Collection<GlassSurface> surfaces(WorldClient activeWorld) {
-        return activeWorld == world && (hasPatterns || !drops.isEmpty() || !edgeDrops.isEmpty()
-                || !impacts.isEmpty() || !flakes.isEmpty() || !breaths.isEmpty())
-                ? glass.values() : Collections.emptyList();
+    void collectRenderableSurfaces(WorldClient activeWorld, List<GlassSurface> output) {
+        output.clear();
+        if (activeWorld == null || activeWorld != world) return;
+        // A block update can land after the weather tick that prepared this list.
+        for (GlassSurface surface : renderSurfaces) {
+            if (chunks.hasBlock(surface.x, surface.y, surface.z)
+                    && activeWorld.getBlock(surface.x, surface.y, surface.z) == surface.block) {
+                output.add(surface);
+            }
+        }
+    }
+
+    boolean rainingOn(GlassSurface.Face face) {
+        return rain > 0f && face.exposed && face.exposureClimate == PrecipitationType.RAIN;
     }
 
     private void scan() {
@@ -296,8 +325,19 @@ public final class GlassWeather implements WeatherSubsystem {
             int dx = surface.x - centerX;
             int dz = surface.z - centerZ;
             int radius = surface.solid ? WET_RADIUS : RADIUS;
+            boolean loaded = chunks.hasBlock(surface.x, surface.y, surface.z);
+            if (loaded && !surface.solid && world.getBlock(surface.x, surface.y, surface.z) != surface.block) {
+                glassIndex.forget(surface);
+                iterator.remove();
+                nextClimateTick = 0;
+                continue;
+            }
             if (dx * dx + dz * dz > radius * radius || Math.abs(surface.y - centerY) > HEIGHT
-                    || !chunks.hasBlock(surface.x, surface.y, surface.z)) {
+                    || !loaded) {
+                if (loaded && !surface.solid && hasVisibleRim(surface)
+                        && (surface.snowShare > 0f || hasColdWeather(surface))) {
+                    glassIndex.remember(surface, MAX_DISTANT_SURFACES_PER_CHUNK);
+                }
                 iterator.remove();
             }
         }
@@ -308,12 +348,20 @@ public final class GlassWeather implements WeatherSubsystem {
         long key = key(x, y, z);
         GlassSurface surface = glass.get(key);
         if (surface == null || surface.solid || surface.block != block || surface.shape != shape) {
-            surface = new GlassSurface(x, y, z, block, shape, false);
-            surface.settleOnClimate = !placedNearby(x, z);
+            surface = glassIndex.surfaceAt(x, y, z);
+            if (surface == null || surface.block != block || surface.shape != shape) {
+                surface = new GlassSurface(x, y, z, block, shape, false);
+                surface.settleOnClimate = !placedNearby(x, z);
+            }
             glass.put(key, surface);
         }
-        surface.light = world.getLightBrightnessForSkyBlocks(x, y, z, 0);
-        boolean pane = shape != 0;
+        refreshFaces(surface, true);
+    }
+
+    private void refreshFaces(GlassSurface surface, boolean withSpills) {
+        int x = surface.x, y = surface.y, z = surface.z;
+        if (withSpills) surface.light = world.getLightBrightnessForSkyBlocks(x, y, z, 0);
+        boolean pane = surface.shape != 0;
         for (GlassSurface.Face face : surface.faces) {
             ForgeDirection side = face.side;
             int nx = x + side.offsetX;
@@ -323,13 +371,146 @@ public final class GlassWeather implements WeatherSubsystem {
             Block neighbor = known ? world.getBlock(nx, ny, nz) : null;
             face.visible = known && !neighbor.isOpaqueCube()
                     && (pane && !face.horizontal() || !GlassSurface.supports(neighbor));
+            if (!withSpills) continue;
             int exposedY = face.horizontal() ? y + 1 : y;
             face.exposed = face.visible && side != ForgeDirection.DOWN
                     && world.getPrecipitationHeight(nx, nz) <= exposedY;
             face.inside = face.visible && !face.horizontal() && !face.exposed
                     && !neighbor.getMaterial().blocksMovement();
-            if (face.visible && face.side != ForgeDirection.DOWN) findSpills(surface, face);
+            if (face.visible && face.side != ForgeDirection.DOWN) {
+                face.exposureClimate = face.exposed ? localPrecipitation(nx, nz) : PrecipitationType.NONE;
+                // Pane sides lie inside the cell. Cube faces and the pane top border another cell.
+                face.frostLight = pane && !face.horizontal() ? surface.light
+                        : world.getLightBrightnessForSkyBlocks(nx, ny, nz, 0);
+                findSpills(surface, face);
+            }
         }
+    }
+
+    private final class DistantGeometry implements GlassChunkIndex.GeometryBuild {
+        private final BitSet positions;
+        private final Map<Long, GlassSurface> previous;
+        private final Map<Long, GlassSurface> result = new HashMap<>();
+        private final float[] snowShares;
+        private final int first;
+        private int below, above;
+
+        DistantGeometry(BitSet positions, Map<Long, GlassSurface> previous) {
+            this.positions = positions;
+            this.previous = previous;
+            // Keep the glass closest to the camera's height in unusually dense builds.
+            first = Math.max(0, Math.min(ChunkGeometry.WORLD_HEIGHT - 1, centerY)) * ChunkGeometry.COLUMNS;
+            below = positions.previousSetBit(first - 1);
+            above = positions.nextSetBit(first);
+            snowShares = positions.isEmpty() ? null : new float[ChunkGeometry.COLUMNS];
+            if (snowShares != null) Arrays.fill(snowShares, -1f);
+        }
+
+        @Override
+        public boolean advance(Chunk chunk, long deadline) {
+            try {
+                while ((below >= 0 || above >= 0) && result.size() < MAX_DISTANT_SURFACES_PER_CHUNK) {
+                    if (System.nanoTime() >= deadline) return false;
+                    buildSurface(chunk, nextPosition());
+                }
+                return true;
+            } finally {
+                rimGeometry.clear();
+            }
+        }
+
+        @Override
+        public Map<Long, GlassSurface> surfaces() {
+            return result;
+        }
+
+        private int nextPosition() {
+            if (below >= 0 && (above < 0 || first - below < above - first)) {
+                int position = below;
+                below = positions.previousSetBit(below - 1);
+                return position;
+            }
+            int position = above;
+            above = positions.nextSetBit(above + 1);
+            return position;
+        }
+
+        private void buildSurface(Chunk chunk, int position) {
+            int localX = position & ChunkGeometry.MASK;
+            int localZ = (position >> ChunkGeometry.SHIFT) & ChunkGeometry.MASK;
+            int x = (chunk.xPosition << ChunkGeometry.SHIFT) + localX;
+            int z = (chunk.zPosition << ChunkGeometry.SHIFT) + localZ;
+            int y = position / ChunkGeometry.COLUMNS;
+            int column = position & (ChunkGeometry.COLUMNS - 1);
+            long key = key(x, y, z);
+            GlassSurface surface = glass.get(key);
+            if (surface != null && !surface.solid) {
+                if (hasVisibleRim(surface) && (surface.snowShare > 0f || hasColdWeather(surface))) {
+                    result.put(key, surface);
+                }
+                return;
+            }
+            if (snowShares[column] < 0f) snowShares[column] = distantSnowShare(x, z);
+            surface = previous.get(key);
+            if (snowShares[column] <= 0f && surface == null) return;
+            Block block = chunk.getBlock(localX, y, localZ);
+            if (!GlassSurface.supports(block)) return;
+            int shape = GlassSurface.shape(world, x, y, z, block);
+            boolean discovered = surface == null || surface.block != block || surface.shape != shape;
+            if (discovered) surface = new GlassSurface(x, y, z, block, shape, false);
+            refreshFaces(surface, true);
+            surface.snowShare = snowShares[column];
+            boolean hasRim = refreshRims(surface);
+            if (hasRim && (surface.snowShare > 0f || (!discovered && hasColdWeather(surface)))) {
+                if (discovered) settle(surface);
+                result.put(key, surface);
+            }
+        }
+    }
+
+    private static boolean hasColdWeather(GlassSurface surface) {
+        if (surface.roofSnow > 0f) return true;
+        for (GlassSurface.Face face : surface.faces) {
+            if (face.frost > 0f) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasVisibleRim(GlassSurface surface) {
+        for (GlassSurface.Face face : surface.faces) {
+            if (face.visible && face.frostRim != 0) return true;
+        }
+        return false;
+    }
+
+    private float distantSnowShare(int x, int z) {
+        int snow = 0;
+        for (int[] offset : BLEND_OFFSETS) {
+            int sampleX = x + offset[0], sampleZ = z + offset[1];
+            if (localPrecipitation(sampleX, sampleZ) == PrecipitationType.SNOW) snow++;
+        }
+        return snow / (float) BLEND_OFFSETS.length;
+    }
+
+    private PrecipitationType localPrecipitation(int x, int z) {
+        if (climateView.isKnown(x, z)) return climateView.precipitation(x, z);
+        if (!chunks.hasColumn(x, z)) return PrecipitationType.NONE;
+        if (world.canSnowAtBody(x, world.getPrecipitationHeight(x, z), z, false)) return PrecipitationType.SNOW;
+        return world.getBiomeGenForCoords(x, z).canSpawnLightningBolt()
+                ? PrecipitationType.RAIN : PrecipitationType.NONE;
+    }
+
+    private GlassSurface rimNeighbor(int x, int y, int z) {
+        if (!chunks.hasBlock(x, y, z)) return null;
+        long key = key(x, y, z);
+        GlassSurface cached = rimGeometry.get(key);
+        if (cached != null) return cached;
+        Block block = world.getBlock(x, y, z);
+        if (!GlassSurface.supports(block)) return null;
+        GlassSurface adjacent = new GlassSurface(x, y, z, block, GlassSurface.shape(world, x, y, z, block), false);
+        refreshFaces(adjacent, false);
+        rimGeometry.put(key, adjacent);
+        return adjacent;
     }
 
     /**
@@ -349,13 +530,57 @@ public final class GlassWeather implements WeatherSubsystem {
             int ex = face.edgeStepX(i), ey = face.edgeStepY(i), ez = face.edgeStepZ(i);
             int bx = surface.x + ex, by = surface.y + ey, bz = surface.z + ez;
             if (pane) {
-                if (!face.horizontal() && isCube(bx, by, bz)) face.cornerSpill |= RIM_EDGES[i];
+                if (!face.horizontal() && isCube(bx, by, bz)) {
+                    face.cornerSpill |= RIM_EDGES[i];
+                    face.spillLight[i] = face.frostLight;
+                }
                 continue;
             }
-            if (isCube(bx, by, bz) && !isOpaque(bx + nx, by + ny, bz + nz)) face.coplanarSpill |= RIM_EDGES[i];
+            int sx = bx + nx, sy = by + ny, sz = bz + nz;
+            if (isCube(bx, by, bz) && !isOpaque(sx, sy, sz)) {
+                face.coplanarSpill |= RIM_EDGES[i];
+                face.spillLight[i] = spillLight(sx, sy, sz, face.frostLight);
+            }
             // Roof snow and sand only spread sideways onto the tops beside it.
-            if (!face.horizontal() && isCube(bx + nx, by, bz + nz)) face.cornerSpill |= RIM_EDGES[i];
+            if (!face.horizontal() && isCube(sx, sy, sz)) {
+                face.cornerSpill |= RIM_EDGES[i];
+                // The face across the corner looks back into the cell in front of the glass.
+                face.spillLight[i] = face.frostLight;
+            }
         }
+        face.diagonalSpill = 0;
+        // A diagonal can meet the glass at the corner itself or on a face around the corner.
+        for (int side = 0; side < 2; side++) {
+            if (pane && (side == 0 ? face.minU > 0f : face.maxU < 1f)) continue;
+            for (int end = 0; end < 2; end++) {
+                int endIndex = 2 + end;
+                int bx = surface.x + face.edgeStepX(side) + face.edgeStepX(endIndex);
+                int by = surface.y + face.edgeStepY(side) + face.edgeStepY(endIndex);
+                int bz = surface.z + face.edgeStepZ(side) + face.edgeStepZ(endIndex);
+                if (!pane && isCube(bx, by, bz)) {
+                    addDiagonal(face, GlassSurface.Face.COPLANAR_CORNER, side, end, bx + nx, by + ny, bz + nz);
+                }
+                if (face.horizontal()) continue;
+                int sx = pane ? bx : bx + nx;
+                int sy = pane ? by : by + ny;
+                int sz = pane ? bz : bz + nz;
+                if (!isCube(sx, sy, sz)) continue;
+                addDiagonal(face, GlassSurface.Face.SIDE_CORNER, side, end,
+                        sx - face.edgeStepX(side), sy - face.edgeStepY(side), sz - face.edgeStepZ(side));
+                addDiagonal(face, GlassSurface.Face.END_CORNER, side, end,
+                        sx - face.edgeStepX(endIndex), sy - face.edgeStepY(endIndex), sz - face.edgeStepZ(endIndex));
+            }
+        }
+    }
+
+    private void addDiagonal(GlassSurface.Face face, int mode, int side, int end, int x, int y, int z) {
+        if (!isOpaque(x, y, z)) {
+            face.addDiagonal(GlassSurface.Face.diagonalIndex(mode, side, end), spillLight(x, y, z, face.frostLight));
+        }
+    }
+
+    private int spillLight(int x, int y, int z, int fallback) {
+        return chunks.hasColumn(x, z) ? world.getLightBrightnessForSkyBlocks(x, y, z, 0) : fallback;
     }
 
     /** A full cube face to creep onto: an opaque wall or a glass block (not a pane). */
@@ -464,19 +689,14 @@ public final class GlassWeather implements WeatherSubsystem {
                 }
             }
             for (GlassSurface surface : connectedGlass) {
-                surface.climate = prevailing;
+                surface.climate = prevailing == PrecipitationType.NONE ? climateAt(surface.x, surface.z) : prevailing;
                 weighNeighbourhood(surface);
-                for (GlassSurface.Face face : surface.faces) {
-                    if (!face.horizontal() && (face.exposed || face.inside)) {
-                        face.frostRim = windowRim(surface, face);
-                    } else if (face.side == ForgeDirection.UP && face.exposed) {
-                        face.frostRim = roofRim(surface);
-                    }
-                }
+                refreshRims(surface);
                 if (surface.settleOnClimate) settle(surface);
             }
             connectedGlass.clear();
         }
+        rimGeometry.clear();
     }
 
     /** The centre plus rings of points around it, out to the climate blend radius. */
@@ -503,9 +723,11 @@ public final class GlassWeather implements WeatherSubsystem {
     private void weighNeighbourhood(GlassSurface surface) {
         int snow = 0, sand = 0;
         for (int[] offset : BLEND_OFFSETS) {
-            PrecipitationType type = climateAt(surface.x + offset[0], surface.z + offset[1]);
+            int x = surface.x + offset[0], z = surface.z + offset[1];
+            PrecipitationType type = localPrecipitation(x, z);
             if (type == PrecipitationType.SNOW) snow++;
-            else if (type == PrecipitationType.SAND) sand++;
+            else if (type == PrecipitationType.SAND || (type == PrecipitationType.NONE
+                    && climateAt(x, z) == PrecipitationType.SAND)) sand++;
         }
         surface.snowShare = snow / (float) BLEND_OFFSETS.length;
         surface.sandShare = sand / (float) BLEND_OFFSETS.length;
@@ -519,22 +741,39 @@ public final class GlassWeather implements WeatherSubsystem {
         return type;
     }
 
+    private boolean refreshRims(GlassSurface surface) {
+        boolean hasRim = false;
+        for (GlassSurface.Face face : surface.faces) {
+            if (!face.horizontal() && (face.exposed || face.inside)) {
+                face.frostRim = windowRim(surface, face);
+            } else if (face.side == ForgeDirection.UP && face.visible) {
+                face.frostRim = roofRim(surface, face);
+            } else {
+                face.frostRim = 0;
+            }
+            hasRim |= face.frostRim != 0;
+        }
+        return hasRim;
+    }
+
     /**
      * Outer edges of a snowed glass roof (u along x, v along z): where the top
      * of this block does not continue into the top of a neighbouring pane of
      * the same window. Snow banks up against those edges.
      */
-    private int roofRim(GlassSurface surface) {
+    private int roofRim(GlassSurface surface, GlassSurface.Face face) {
         int edges = 0;
         for (int i = 0; i < RIM_EDGES.length; i++) {
             int step = (i & 1) == 0 ? -1 : 1;
             boolean alongU = i < 2;
-            GlassSurface adjacent = glass.get(key(surface.x + (alongU ? step : 0), surface.y,
-                    surface.z + (alongU ? 0 : step)));
+            int x = surface.x + (alongU ? step : 0);
+            int z = surface.z + (alongU ? 0 : step);
+            if (!chunks.hasColumn(x, z)) continue;
+            GlassSurface adjacent = rimNeighbor(x, surface.y, z);
             boolean joins = false;
-            if (adjacent != null && !adjacent.solid && adjacent.climateEpoch == surface.climateEpoch) {
+            if (adjacent != null) {
                 for (GlassSurface.Face next : adjacent.faces) {
-                    if (next.visible && next.exposed && next.side == ForgeDirection.UP) {
+                    if (next.visible && next.side == ForgeDirection.UP && sharesRoofEdge(face, next, alongU, step)) {
                         joins = true;
                         break;
                     }
@@ -545,21 +784,30 @@ public final class GlassWeather implements WeatherSubsystem {
         return edges;
     }
 
+    private static boolean sharesRoofEdge(GlassSurface.Face face, GlassSurface.Face next, boolean alongU, int step) {
+        if (alongU) {
+            return (step < 0 ? face.minU == 0f && next.maxU == 1f : face.maxU == 1f && next.minU == 0f)
+                    && next.minV <= face.minV && next.maxV >= face.maxV;
+        }
+        return (step < 0 ? face.minV == 0f && next.maxV == 1f : face.maxV == 1f && next.minV == 0f)
+                && next.minU <= face.minU && next.maxU >= face.maxU;
+    }
+
     private int windowRim(GlassSurface surface, GlassSurface.Face face) {
         int edges = 0;
         for (int i = 0; i < RIM_EDGES.length; i++) {
             int step = (i & 1) == 0 ? -1 : 1;
             boolean horizontal = i < 2;
-            GlassSurface adjacent = glass.get(key(surface.x + (horizontal && face.alongX() ? step : 0),
-                    surface.y + (horizontal ? 0 : step), surface.z + (horizontal && !face.alongX() ? step : 0)));
+            int x = surface.x + face.edgeStepX(i);
+            int y = surface.y + face.edgeStepY(i);
+            int z = surface.z + face.edgeStepZ(i);
+            if (!chunks.hasColumn(x, z)) continue;
+            GlassSurface adjacent = rimNeighbor(x, y, z);
             // Vertical faces have v=0..1. Across a pane arm, join only where the two ends touch.
             boolean joins = false;
-            if (adjacent != null && !adjacent.solid && ChunkGeometry.isInsideHeight(surface.y + (horizontal ? 0 : step))
-                    && adjacent.climateEpoch == surface.climateEpoch) {
+            if (adjacent != null) {
                 for (GlassSurface.Face next : adjacent.faces) {
-                    // Out in the weather next to sheltered glass is still an edge: frost and sand stop there.
-                    if (!next.visible || next.side != face.side || next.plane != face.plane
-                            || next.exposed != face.exposed) continue;
+                    if (!next.visible || next.side != face.side || next.plane != face.plane) continue;
                     if (sharesEdge(face, next, horizontal, step)) {
                         joins = true;
                         break;
@@ -597,16 +845,16 @@ public final class GlassWeather implements WeatherSubsystem {
     }
 
     /** An open top face that snow can settle on. */
-    private static boolean hasRoof(GlassSurface surface) {
+    private boolean hasRoof(GlassSurface surface) {
         for (GlassSurface.Face face : surface.faces) {
-            if (face.side == ForgeDirection.UP && face.visible && face.exposed) return true;
+            if (face.side == ForgeDirection.UP && face.visible && face.exposed && !rainingOn(face)) return true;
         }
         return false;
     }
 
     /** Frost a face tends to: a faint pattern in calm cold, full while it snows. */
     private float frostTarget(GlassSurface surface, GlassSurface.Face face) {
-        if (!face.exposed && !face.inside) return 0f;
+        if ((!face.exposed && !face.inside) || rainingOn(face)) return 0f;
         return (FROST_CALM + (1f - FROST_CALM) * rain) * surface.snowShare;
     }
 
@@ -620,48 +868,65 @@ public final class GlassWeather implements WeatherSubsystem {
         boolean exposed = false;
         boolean frost = false;
         for (GlassSurface.Face face : surface.faces) {
-            face.previousFrost = face.frost;
-            face.previousOutside = face.outside;
-            System.arraycopy(face.rimLevel, 0, face.previousRimLevel, 0, RIM_EDGES.length);
-            float target = frostTarget(surface, face);
-            if (face.frost < target) {
-                face.frost = Math.min(target, face.frost + FROST_GROWTH + rain * FROST_GROWTH_PER_RAIN);
-            } else {
-                float loss = surface.snowShare > 0f ? FROST_RECEDE : FROST_MELT;
-                face.frost = Math.max(target, face.frost - loss);
-            }
-            face.outside = approach(face.outside, face.exposed ? 1f : 0f, EXPOSURE_EASE);
-            for (int i = 0; i < RIM_EDGES.length; i++) {
-                face.rimLevel[i] = approach(face.rimLevel[i], (face.frostRim & RIM_EDGES[i]) != 0 ? 1f : 0f, RIM_EASE);
-            }
+            updateFaceFrost(surface, face);
             frost |= face.frost > 0f;
-            if (!face.exposed) continue;
-            exposed = true;
-            if (rain <= 0f || surface.climate == PrecipitationType.SAND) continue;
+            exposed |= face.exposed;
+            if (!face.visible || rain <= 0f) continue;
+            PrecipitationType faceClimate = face.exposed ? face.exposureClimate : surface.climate;
             float sideChance = sideChance(face);
-            if (surface.climate == PrecipitationType.SNOW) {
-                if (settings.doSnowParticles() && flakes.size() < MAX_FLAKES && random.nextFloat()
+            if (faceClimate == PrecipitationType.SNOW) {
+                if (face.exposed && settings.doSnowParticles() && flakes.size() < MAX_FLAKES && random.nextFloat()
                         < rain * (face.horizontal() ? FLAKE_TOP_CHANCE : sideChance * FLAKE_SIDE_GAIN)) {
                     flakes.add(new Flake(surface, face, random));
                 }
-            } else if (surface.climate == PrecipitationType.RAIN && settings.doRainParticles()
+            } else if (faceClimate == PrecipitationType.RAIN && settings.doRainParticles()
                     && settings.doStreakParticles()) {
                 if (face.horizontal()) {
-                    if (impacts.size() < MAX_IMPACTS
+                    if (face.exposed && impacts.size() < MAX_IMPACTS
                             && random.nextFloat() < rainDensity * face.width() * face.depth() * 0.14f) {
                         impacts.add(new Impact(surface, face, settings.doSplashParticles(), random));
                     }
                 } else if (drops.size() < MAX_DROPS && face.beads < MAX_BEADS_PER_FACE
                         && random.nextFloat() < rainDensity * (sideChance + BASE_SIDE_RAIN_CHANCE) * face.width()) {
-                    drops.add(new Drop(surface, face, point(face.minU, face.maxU, random),
-                            point(face.minV, face.maxV, random),
-                            DROP_WAIT_MIN + random.nextInt(DROP_WAIT_SPREAD), random));
+                    float u = point(face.minU, face.maxU, random);
+                    float v = point(face.minV, face.maxV, random);
+                    if (face.exposed || rainReaches(surface, face, u, v)) {
+                        drops.add(new Drop(surface, face, u, v, DROP_WAIT_MIN + random.nextInt(DROP_WAIT_SPREAD), random));
+                    }
                 }
             }
         }
         float sandTarget = desert && exposed ? surface.sandShare : 0f;
         surface.sand = surface.sand < sandTarget ? Math.min(sandTarget, surface.sand + rain * SAND_BUILD_RATE)
                 : Math.max(sandTarget, surface.sand - SAND_CLEAR_RATE);
+        updateRoofSnow(surface);
+        return frost || surface.sand > 0f || surface.roofSnow > 0f;
+    }
+
+    private void updateDistantFrost(GlassSurface surface) {
+        for (GlassSurface.Face face : surface.faces) updateFaceFrost(surface, face);
+        updateRoofSnow(surface);
+        surface.sand = Math.max(0f, surface.sand - SAND_CLEAR_RATE);
+    }
+
+    private void updateFaceFrost(GlassSurface surface, GlassSurface.Face face) {
+        face.previousFrost = face.frost;
+        face.previousOutside = face.outside;
+        System.arraycopy(face.rimLevel, 0, face.previousRimLevel, 0, RIM_EDGES.length);
+        float target = frostTarget(surface, face);
+        if (face.frost < target) {
+            face.frost = Math.min(target, face.frost + FROST_GROWTH + rain * FROST_GROWTH_PER_RAIN);
+        } else {
+            float loss = surface.snowShare > 0f && !rainingOn(face) ? FROST_RECEDE : FROST_MELT;
+            face.frost = Math.max(target, face.frost - loss);
+        }
+        face.outside = approach(face.outside, face.exposed ? 1f : 0f, EXPOSURE_EASE);
+        for (int i = 0; i < RIM_EDGES.length; i++) {
+            face.rimLevel[i] = approach(face.rimLevel[i], (face.frostRim & RIM_EDGES[i]) != 0 ? 1f : 0f, RIM_EASE);
+        }
+    }
+
+    private void updateRoofSnow(GlassSurface surface) {
         if (surface.snowShare > 0f && hasRoof(surface)) {
             if (surface.roofSnow < surface.snowShare) {
                 surface.roofSnow = Math.min(surface.snowShare, surface.roofSnow + rain * ROOF_SNOW_GROWTH);
@@ -669,7 +934,20 @@ public final class GlassWeather implements WeatherSubsystem {
         } else {
             surface.roofSnow = Math.max(0f, surface.roofSnow - ROOF_SNOW_MELT);
         }
-        return frost || surface.sand > 0f || surface.roofSnow > 0f;
+    }
+
+    private boolean rainReaches(GlassSurface surface, GlassSurface.Face face, float u, float v) {
+        double gravity = settings.rain().gravity();
+        if (gravity <= 0.0) return false;
+        float clearance = RIM_CLEARANCE + (surface.shape == 0 ? 0f : GlassSurface.HALF_PANE);
+        double x = face.x(surface, u, clearance);
+        double y = face.y(surface, v, clearance);
+        double z = face.z(surface, u, v, clearance);
+        wind.sample(x, z, WindDrivenRain.windStrength(settings, world.isThundering()), rainDrift);
+        if (rainDrift.x() * face.side.offsetX + rainDrift.z() * face.side.offsetZ >= 0f) return false;
+        double heightFactor = settings.yLevelWindAdjustment() ? WindField.heightFactor(y) : 1.0;
+        return WindDrivenRain.reachesSky(world, climateView, x, y, z,
+                rainDrift.x() * heightFactor / gravity, rainDrift.z() * heightFactor / gravity);
     }
 
     /** Sparse drops on the rain-exposed sides of an opaque block; overhangs feed their drip edge. */
@@ -734,12 +1012,15 @@ public final class GlassWeather implements WeatherSubsystem {
             }
         }
         if (nearestFace == null) return false;
+        // Warm glass only fogs while it rains: the damp air makes the breath condense.
+        boolean cold = nearestGlass.climate == PrecipitationType.SNOW;
+        if (!cold && (rain <= 0f || nearestGlass.climate != PrecipitationType.RAIN)) return false;
         float u = (float) (nearestFace.alongX() ? mouthX - nearestGlass.x : mouthZ - nearestGlass.z);
         float v = (float) (mouthY - nearestGlass.y);
         float fade = (float) Math.max(0.0, (nearest - BREATH_FULL_REACH) / (BREATH_REACH - BREATH_FULL_REACH));
         float strength = 1f - (1f - BREATH_FAR_STRENGTH) * Math.min(1f, fade);
         breaths.add(new Breath(nearestGlass, nearestFace, u + spread(), v + spread(),
-                nearestGlass.climate == PrecipitationType.SNOW, strength));
+                cold, strength));
         return true;
     }
 
@@ -763,7 +1044,7 @@ public final class GlassWeather implements WeatherSubsystem {
             }
         }
         for (Drop drop : drops) {
-            if (drop.age > 8 || !drop.face.exposed) continue;
+            if (drop.age > 8) continue;
             double x = drop.face.x(drop.glass, drop.u, 0.015f);
             double y = drop.face.y(drop.glass, drop.v, 0.015f);
             double z = drop.face.z(drop.glass, drop.u, drop.v, 0.015f);
@@ -868,7 +1149,7 @@ public final class GlassWeather implements WeatherSubsystem {
         return face.visible && glass.get(key(surface.x, surface.y, surface.z)) == surface;
     }
 
-    private static long key(int x, int y, int z) {
+    static long key(int x, int y, int z) {
         // The entire 1.7.10 world fits into two signed 26-bit coordinates and an 8-bit height.
         return ((long) x & 0x3FFFFFF) << 34 | ((long) z & 0x3FFFFFF) << 8 | (y & 255L);
     }

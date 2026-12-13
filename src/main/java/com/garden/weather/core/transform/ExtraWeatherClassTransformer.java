@@ -51,6 +51,9 @@ public class ExtraWeatherClassTransformer implements IClassTransformer {
         if (AngelicaGlassTransformer.SHADER_TARGET.equals(transformedName)) {
             return AngelicaGlassTransformer.patchShaderLoader(bytes);
         }
+        if (AngelicaGlassTransformer.CTM_TARGET.equals(transformedName)) {
+            return AngelicaGlassTransformer.patchCtmRuleLoader(bytes);
+        }
         if (AngelicaGlassTransformer.CONTEXT_TARGET.equals(transformedName)) {
             return AngelicaGlassTransformer.patchBuildContext(bytes);
         }

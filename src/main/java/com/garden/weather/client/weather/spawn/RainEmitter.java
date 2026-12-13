@@ -1,6 +1,7 @@
 package com.garden.weather.client.weather.spawn;
 
 import com.garden.weather.client.weather.TickContext;
+import com.garden.weather.client.weather.WindDrivenRain;
 import com.garden.weather.client.world.climate.PrecipitationType;
 import com.garden.weather.config.WeatherSettings;
 import com.garden.weather.particle.ParticleEnvironment;
@@ -71,15 +72,20 @@ final class RainEmitter implements ColumnEmitter {
 
     @Override
     public float windStrength(boolean storm) {
-        return (float) (settings.rain().gravity() * (storm ? settings.rain().stormWindStrength() : settings.rain().windStrength()));
+        return WindDrivenRain.windStrength(settings, storm);
     }
 
     @Override
     public void emit(SpawnColumn column) {
-        mist.emit(column);
-        spawnGroundFog(column);
+        boolean sheltered = column.y < column.surface;
+        if (!sheltered) {
+            mist.emit(column);
+            spawnGroundFog(column);
+        }
         if (!settings.doRainParticles()) return;
         int drops = random.rolls(SpawnRandom.share(settings.rain().density()) * RATE * column.humidity);
+        // Only the original point was checked for an unobstructed path under the roof.
+        if (sheltered) drops = Math.min(1, drops);
         for (int i = 0; i < drops && sink.canSpawn(ParticleKind.RAIN); i++) {
             boolean extra = i > 0;
             sink.add(new RainFX(env,

@@ -29,12 +29,11 @@ import java.util.Random;
 @SideOnly(Side.CLIENT)
 public final class ParticleEnvironment {
 
-    /** Lightmap value outside loaded chunks: no block and no sky light. */
-    private static final int NO_LIGHTMAP = 0;
-    /** Ambient colour factor = floor + block brightness x gain. */
-    private static final float AMBIENT_FLOOR = 0.35f;
-    private static final float AMBIENT_GAIN = 0.65f;
-    private static final float FULL_AMBIENT = 1.0f;
+    /** Full sky light level, packed into the high half of a lightmap value. */
+    private static final int MAX_SKY_LIGHT = 15;
+    private static final int SKY_LIGHT_SHIFT = 20;
+    /** Lightmap outside loaded chunks: open sky, so the night still darkens it. */
+    public static final int OPEN_SKY_LIGHTMAP = MAX_SKY_LIGHT << SKY_LIGHT_SHIFT;
     /** Sky light term of getLightBrightnessForSkyBlocks: 0 = use the world value. */
     private static final int NO_EXTRA_BLOCK_LIGHT = 0;
     /** Surface colour of columns the snapshot does not know yet. */
@@ -155,12 +154,7 @@ public final class ParticleEnvironment {
     }
 
     public int lightmap(int x, int y, int z) {
-        if (world == null || !presence.hasColumn(x, z)) return NO_LIGHTMAP;
+        if (world == null || !presence.hasColumn(x, z)) return OPEN_SKY_LIGHTMAP;
         return world.getLightBrightnessForSkyBlocks(x, y, z, NO_EXTRA_BLOCK_LIGHT);
-    }
-
-    public float ambient(int x, int y, int z) {
-        if (world == null || !presence.hasColumn(x, z)) return FULL_AMBIENT;
-        return AMBIENT_FLOOR + world.getLightBrightness(x, y, z) * AMBIENT_GAIN;
     }
 }

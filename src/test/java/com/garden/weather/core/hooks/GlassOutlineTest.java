@@ -51,6 +51,54 @@ public class GlassOutlineTest {
         assertEquals(1f, value(outline, 1, 3), 0f);
     }
 
+    @Test
+    public void innerFacesMoveAwayFromTheBlockBoundaryOnAllSixSides() {
+        for (int axis = 0; axis < 3; axis++) {
+            assertInnerFace(axis, false, true);
+            assertInnerFace(axis, true, true);
+        }
+    }
+
+    @Test
+    public void piecesOfTheInnerRimStayOnTheSameInsetPlane() {
+        assertInnerFace(1, false, false);
+        assertInnerFace(1, true, false);
+    }
+
+    private static void assertInnerFace(int axis, boolean high, boolean ornament) {
+        int[] source = new int[4 * GlassOutline.STRIDE];
+        float plane = high ? 8f : 7f;
+        for (int corner = 0; corner < 4; corner++) {
+            float u = corner == 1 || corner == 2 ? 1f : 0f;
+            float v = corner >= 2 ? 1f : 0f;
+            int offset = corner * GlassOutline.STRIDE;
+            source[offset + axis] = Float.floatToRawIntBits(plane);
+            source[offset + (axis + 1) % 3] = Float.floatToRawIntBits(high ? u : v);
+            source[offset + (axis + 2) % 3] = Float.floatToRawIntBits(high ? v : u);
+            source[offset + 3] = Float.floatToRawIntBits(u);
+            source[offset + 4] = Float.floatToRawIntBits(v);
+        }
+        GlassOutline outer = new GlassOutline();
+        outer.build(source, 0, 4, null, null, 0, HALF_ALPHA, RIM_ALPHA, ornament, false, ALPHA_SHIFT);
+        GlassOutline inner = new GlassOutline();
+        inner.build(source, 0, 4, null, null, 0, HALF_ALPHA, RIM_ALPHA, ornament, true, ALPHA_SHIFT);
+
+        assertEquals(ornament ? 4 : 32, inner.count);
+        assertEquals(outer.count, inner.count);
+        for (int quad = 0; quad < inner.count; quad += 4) {
+            for (int corner = 0; corner < 4; corner++) {
+                int outside = quad + ((4 - corner) % 4);
+                int inside = quad + corner;
+                assertEquals(plane, value(outer, outside, axis), 0f);
+                assertEquals(plane + (high ? -1f : 1f) / 256f, value(inner, inside, axis), 0f);
+                for (int component = 0; component < 5; component++) {
+                    if (component == axis) continue;
+                    assertEquals(value(outer, outside, component), value(inner, inside, component), 0f);
+                }
+            }
+        }
+    }
+
     private static GlassOutline build(float left, float right, int edges) {
         int[] source = new int[4 * GlassOutline.STRIDE];
         vertex(source, 0, left, 0f, 0f);

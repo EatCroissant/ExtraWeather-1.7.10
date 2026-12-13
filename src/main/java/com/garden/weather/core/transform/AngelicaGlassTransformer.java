@@ -12,6 +12,7 @@ import org.objectweb.asm.Type;
 final class AngelicaGlassTransformer extends ClassVisitor {
     static final String TARGET = "com.gtnewhorizons.angelica.rendering.celeritas.AngelicaChunkBuilderMeshingTask";
     static final String SHADER_TARGET = "org.embeddedt.embeddium.impl.render.shader.ShaderLoader";
+    static final String CTM_TARGET = "com.prupe.mcpatcher.ctm.TileOverride";
     private static final String CONTEXT =
             "com/gtnewhorizons/angelica/rendering/celeritas/AngelicaChunkBuildContext";
     static final String CONTEXT_TARGET = CONTEXT.replace('/', '.');
@@ -83,6 +84,45 @@ final class AngelicaGlassTransformer extends ClassVisitor {
             return writer.toByteArray();
         } catch (RuntimeException error) {
             System.err.println("[ExtraWeather] Angelica glass shader loader: " + error);
+            return bytes;
+        }
+    }
+
+    static byte[] patchCtmRuleLoader(byte[] bytes) {
+        try {
+            ClassReader reader = new ClassReader(bytes);
+            ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+            reader.accept(new ClassVisitor(ASM9, writer) {
+                @Override
+                public MethodVisitor visitMethod(int access, String name, String desc, String signature,
+                        String[] exceptions) {
+                    MethodVisitor mv = super.visitMethod(access, name, desc, signature, exceptions);
+                    if (!name.equals("create") || (access & Opcodes.ACC_STATIC) == 0
+                            || !desc.equals("(Lnet/minecraft/util/ResourceLocation;"
+                                + "Lcom/prupe/mcpatcher/mal/tile/TileLoader;)Lcom/prupe/mcpatcher/ctm/TileOverride;")) {
+                        return mv;
+                    }
+                    return new MethodVisitor(ASM9, mv) {
+                        @Override
+                        public void visitCode() {
+                            super.visitCode();
+                            Label load = new Label();
+                            super.visitVarInsn(Opcodes.ALOAD, 0);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,
+                                    "com/garden/weather/client/render/GlassCtmCompatibility", "skipBundledRule",
+                                    "(Lnet/minecraft/util/ResourceLocation;)Z", false);
+                            super.visitJumpInsn(Opcodes.IFEQ, load);
+                            super.visitInsn(Opcodes.ACONST_NULL);
+                            super.visitInsn(Opcodes.ARETURN);
+                            super.visitLabel(load);
+                            super.visitFrame(Opcodes.F_SAME, 0, null, 0, null);
+                        }
+                    };
+                }
+            }, 0);
+            return writer.toByteArray();
+        } catch (RuntimeException error) {
+            System.err.println("[ExtraWeather] Angelica glass CTM rules: " + error);
             return bytes;
         }
     }
@@ -189,6 +229,23 @@ final class AngelicaGlassTransformer extends ClassVisitor {
         mv.visitVarInsn(Opcodes.ALOAD, scratchSlot);
         Label glass = new Label();
         mv.visitJumpInsn(Opcodes.IFNONNULL, glass);
+        Label copyOriginal = new Label();
+        mv.visitVarInsn(Opcodes.ALOAD, blockSlot);
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, HOOK, "supportsPane", "(" + BLOCK + ")Z", false);
+        mv.visitJumpInsn(Opcodes.IFEQ, copyOriginal);
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, CONTEXT, "getBlockRenderContext", "()L" + BLOCK_CONTEXT + ";", false);
+        mv.visitVarInsn(Opcodes.ASTORE, contextSlot);
+        mv.visitVarInsn(Opcodes.ALOAD, blockSlot);
+        mv.visitVarInsn(Opcodes.ALOAD, 1);
+        if (sliced) mv.visitVarInsn(Opcodes.ILOAD, 2);
+        else mv.visitInsn(Opcodes.ICONST_0);
+        mv.visitVarInsn(Opcodes.ILOAD, countSlot);
+        loadBlockPosition(mv, contextSlot);
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, HOOK, "frostPane",
+                "(" + BLOCK + "[IIIL" + CHUNK + ";III)V", false);
+        mv.visitLabel(copyOriginal);
+        mv.visitFrame(Opcodes.F_APPEND, 1, new Object[]{HOOK}, 0, null);
         for (int slot = 0; slot < blockSlot; slot++) {
             mv.visitVarInsn(parameters[slot].getOpcode(Opcodes.ILOAD), slot);
         }
@@ -196,13 +253,17 @@ final class AngelicaGlassTransformer extends ClassVisitor {
         mv.visitInsn(Opcodes.RETURN);
 
         mv.visitLabel(glass);
-        mv.visitFrame(Opcodes.F_APPEND, 1, new Object[]{HOOK}, 0, null);
+        mv.visitFrame(Opcodes.F_SAME, 0, null, 0, null);
         mv.visitVarInsn(Opcodes.ALOAD, 0);
         mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, CONTEXT, "getBlockRenderContext", "()L" + BLOCK_CONTEXT + ";", false);
         mv.visitInsn(Opcodes.DUP);
         mv.visitVarInsn(Opcodes.ASTORE, contextSlot);
         mv.visitFieldInsn(Opcodes.GETFIELD, BLOCK_CONTEXT, "blockId", "S");
         mv.visitVarInsn(Opcodes.ISTORE, shaderIdSlot);
+        mv.visitVarInsn(Opcodes.ALOAD, scratchSlot);
+        mv.visitVarInsn(Opcodes.ALOAD, blockSlot);
+        loadBlockPosition(mv, contextSlot);
+        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, HOOK, "frostFar", "(" + BLOCK + "L" + CHUNK + ";III)V", false);
         loadGlassMaterial(mv, false);
         mv.visitVarInsn(Opcodes.ASTORE, materialSlot);
         writeTranslucentShaderContext(mv, countSlot + 3, contextSlot, materialSlot, materialSlot + 1);
@@ -214,12 +275,7 @@ final class AngelicaGlassTransformer extends ClassVisitor {
         mv.visitVarInsn(Opcodes.ALOAD, scratchSlot);
         loadInput(mv, countSlot);
         mv.visitVarInsn(Opcodes.ALOAD, blockSlot);
-        mv.visitVarInsn(Opcodes.ALOAD, 0);
-        mv.visitFieldInsn(Opcodes.GETFIELD, CONTEXT, CHUNK_FIELD, "L" + CHUNK + ";");
-        for (String axis : new String[]{"X", "Y", "Z"}) {
-            mv.visitVarInsn(Opcodes.ALOAD, contextSlot);
-            mv.visitFieldInsn(Opcodes.GETFIELD, BLOCK_CONTEXT, "localPos" + axis, "I");
-        }
+        loadBlockPosition(mv, contextSlot);
         mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, HOOK, "near", "([III[I[I" + BLOCK + "L" + CHUNK + ";III)V", false);
         loadGlassMaterial(mv, true);
         mv.visitVarInsn(Opcodes.ASTORE, materialSlot);
@@ -227,6 +283,15 @@ final class AngelicaGlassTransformer extends ClassVisitor {
         mv.visitInsn(Opcodes.RETURN);
         mv.visitMaxs(0, 0);
         mv.visitEnd();
+    }
+
+    private static void loadBlockPosition(MethodVisitor mv, int contextSlot) {
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitFieldInsn(Opcodes.GETFIELD, CONTEXT, CHUNK_FIELD, "L" + CHUNK + ";");
+        for (String axis : new String[]{"X", "Y", "Z"}) {
+            mv.visitVarInsn(Opcodes.ALOAD, contextSlot);
+            mv.visitFieldInsn(Opcodes.GETFIELD, BLOCK_CONTEXT, "localPos" + axis, "I");
+        }
     }
 
     private static void loadGlassMaterial(MethodVisitor mv, boolean near) {

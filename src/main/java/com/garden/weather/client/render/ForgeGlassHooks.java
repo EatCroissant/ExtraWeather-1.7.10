@@ -3,6 +3,7 @@ package com.garden.weather.client.render;
 import com.garden.weather.core.hooks.GlassAppearance;
 import com.garden.weather.core.hooks.GlassFaceHooks;
 import com.garden.weather.core.hooks.GlassOutline;
+import com.garden.weather.client.weather.glass.GlassMeshFrost;
 
 import cpw.mods.fml.relauncher.ReflectionHelper;
 import net.minecraft.block.Block;
@@ -42,7 +43,8 @@ public final class ForgeGlassHooks {
     }
 
     public static boolean render(RenderBlocks renderer, Block block, int x, int y, int z) {
-        if (!GlassFaceHooks.supports(block)) return renderer.renderBlockByRenderType(block, x, y, z);
+        boolean cube = GlassFaceHooks.supports(block);
+        if (!cube && !GlassFaceHooks.supportsPane(block)) return renderer.renderBlockByRenderType(block, x, y, z);
         Tessellator tessellator = Tessellator.instance;
         int start = end(tessellator);
         boolean rendered = renderer.renderBlockByRenderType(block, x, y, z);
@@ -53,6 +55,12 @@ public final class ForgeGlassHooks {
         int[] vertices = buffer(tessellator);
         int length = end - start;
         if (length <= 0 || length % QUAD_STRIDE != 0 || vertices == null || end > vertices.length) return true;
+        int frost = GlassMeshFrost.facesAt(x, y, z);
+        if (!cube) {
+            if (frost != 0) GlassOutline.applyFrost(vertices, start / VERTEX_STRIDE, length / VERTEX_STRIDE,
+                    block, renderer.blockAccess.getBlockMetadata(x, y, z), frost, false);
+            return true;
+        }
         int edges = GlassOutline.exposedEdges(renderer.blockAccess, block, x, y, z);
         GlassAppearance look = GlassAppearance.current();
         GlassOutline near = NEAR.get();
@@ -62,6 +70,11 @@ public final class ForgeGlassHooks {
                 look.outerAlpha, look.rimAlpha(), look.ornament, false, ALPHA_SHIFT);
         far.build(vertices, start / VERTEX_STRIDE, vertexCount, null, null, 0,
                 look.innerAlpha, look.rimAlpha(), look.ornament, true, ALPHA_SHIFT);
+        if (frost != 0) {
+            int meta = renderer.blockAccess.getBlockMetadata(x, y, z);
+            near.applyFrost(block, meta, frost, false);
+            far.applyFrost(block, meta, frost, true);
+        }
         int nearLength = near.count * VERTEX_STRIDE;
         int farLength = far.count * VERTEX_STRIDE;
         int total = start + nearLength + farLength;

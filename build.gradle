@@ -62,3 +62,19 @@ jar {
         )
     }
 }
+
+task verifyReleaseJar(dependsOn: reobf) {
+    doLast {
+        new java.util.zip.ZipFile(jar.archivePath).withCloseable { archive ->
+            def clientHook = archive.getEntry('com/garden/weather/client/render/GlassAppearanceSync.class')
+            def bytecode = archive.getInputStream(clientHook).withCloseable { stream ->
+                new String(stream.bytes, 'ISO-8859-1')
+            }
+            if (!bytecode.contains('func_71410_x') || bytecode.contains('getMinecraft')) {
+                throw new GradleException("The ExtraWeather release JAR still references development Minecraft names.")
+            }
+        }
+    }
+}
+
+assemble.dependsOn verifyReleaseJar

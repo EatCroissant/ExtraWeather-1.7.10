@@ -1,4 +1,4 @@
-"""Adds the rim strips and the dust film to the glass decal atlas.
+"""Adds the rim strips and dust film to the glass decal atlas and builds the frost masks.
 
 Usage (from the repository root):
     python tools/glass_rim_tiles.py
@@ -21,8 +21,10 @@ from PIL import Image
 TILE = 16
 COLUMNS = 4
 ATLAS = Path("src/main/resources/assets/particlerain/textures/glass/weather.png")
+FROST_ATLAS = ATLAS.with_name("frost.png")
 FROST = (236, 246, 255)
 FROST_SHADE = (176, 214, 240)
+FROST_EDGE_OPACITY = (0.78, 0.46, 0.24)
 SAND = (219, 207, 163)
 SAND_SHADE = (176, 150, 102)
 # Width in tile pixels of the packed sand against the frame.
@@ -35,6 +37,29 @@ SNOW_SHADE = (205, 220, 238)
 
 def clamp(value):
     return max(0.0, min(1.0, value))
+
+
+def frost_tiles():
+    # Match the grain at the ends of each tile, including when a face turns a corner.
+    rng = random.Random(1310)
+    grain = {(a, b): rng.random() for b in range(TILE // 2) for a in range(b + 1)}
+    atlas = Image.new("RGBA", (TILE * COLUMNS, TILE * COLUMNS))
+    for mask in range(1, COLUMNS * COLUMNS):
+        tile = Image.new("RGBA", (TILE, TILE))
+        for y in range(TILE):
+            for x in range(TILE):
+                distances = (x, TILE - 1 - x, TILE - 1 - y, y)
+                distance = min(d for i, d in enumerate(distances) if mask & (1 << i))
+                if distance > 2:
+                    continue
+                a, b = sorted((min(x, TILE - 1 - x), min(y, TILE - 1 - y)))
+                noise = grain[a, b]
+                opacity = FROST_EDGE_OPACITY[distance] * (0.70 + 0.30 * noise)
+                if distance == 0 or noise > 0.30 + 0.38 * (distance - 1):
+                    color = FROST if noise > 0.55 else FROST_SHADE
+                    tile.putpixel((x, y), (*color, round(255 * opacity)))
+        paste(atlas, mask, tile)
+    return atlas
 
 
 def frost_rim(rng):
@@ -118,6 +143,16 @@ def paste(atlas, index, tile):
     atlas.paste(tile, (x, y))
 
 
+def cold_atlas(weather):
+    frost = frost_tiles()
+    atlas = Image.new("RGBA", (frost.width, frost.height * 2))
+    atlas.paste(frost, (0, 0))
+    for sprite in (FROST_RIM, SNOW_DRIFT):
+        x, y = sprite % COLUMNS * TILE, sprite // COLUMNS * TILE
+        atlas.paste(weather.crop((x, y, x + TILE, y + TILE)), (x, y + frost.height))
+    return atlas
+
+
 def main():
     atlas = Image.open(ATLAS).convert("RGBA")
     rng = random.Random(1310)
@@ -127,6 +162,7 @@ def main():
     paste(atlas, SAND_FILM, sand_film(rng))
     paste(atlas, SNOW_DRIFT, snow_drift(rng))
     atlas.save(ATLAS, optimize=True)
+    cold_atlas(atlas).save(FROST_ATLAS, optimize=True)
 
 
 if __name__ == "__main__":

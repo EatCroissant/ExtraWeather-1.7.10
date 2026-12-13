@@ -1,5 +1,6 @@
 package com.garden.weather.particle.rain;
 
+import com.garden.weather.client.weather.WindDrivenRain;
 import com.garden.weather.client.wind.WindField;
 import com.garden.weather.client.wind.WindVector;
 import com.garden.weather.client.world.WorldView;
@@ -101,9 +102,7 @@ public class RainFX extends Particle {
         // Strength as in the 1.20 original (gravity x windStrength), direction
         // from the local wind field: coherent across the area around the player.
         boolean storm = env.world().isThundering();
-        double strength = settings.rain().gravity()
-                * (storm ? settings.rain().stormWindStrength() : settings.rain().windStrength());
-        WindVector wind = env.wind().sample(x, z, (float) strength);
+        WindVector wind = env.wind().sample(x, z, WindDrivenRain.windStrength(settings, storm));
         float heightFactor = settings.yLevelWindAdjustment() ? WindField.heightFactor(y) : 1.0f;
         this.windX = wind.x() * heightFactor;
         this.windZ = wind.z() * heightFactor;

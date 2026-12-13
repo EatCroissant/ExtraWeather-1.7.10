@@ -16,7 +16,7 @@ import java.util.List;
  * or (when {@link #solid}) an opaque block whose rain-exposed sides get wet.
  */
 final class GlassSurface {
-    private static final float HALF_PANE = 1f / 16f;
+    static final float HALF_PANE = 1f / 16f;
     private static final float CENTER = 0.5f;
     static final int RIM_LEFT = 1, RIM_RIGHT = 2, RIM_BOTTOM = 4, RIM_TOP = 8;
     /** Rim bits in the order of {@link Face#rimLevel}. */
@@ -127,16 +127,28 @@ final class GlassSurface {
     }
 
     static final class Face {
+        static final int COPLANAR_CORNER = 0;
+        static final int SIDE_CORNER = 1;
+        static final int END_CORNER = 2;
+        static final int DIAGONAL_FACES = 3;
         final ForgeDirection side;
         final float plane, minU, maxU, minV, maxV;
         boolean visible;
         boolean exposed;
         boolean inside;
+        PrecipitationType exposureClimate = PrecipitationType.NONE;
         int frostRim;
         /** Frost spreads onto the block beside this window edge (RIM_* bits). */
         int coplanarSpill;
         /** Frost spreads onto the block across the corner in front of this edge (RIM_* bits). */
         int cornerSpill;
+        /**
+         * Four corner bits per receiving face: coplanar, wrapped along the side, and wrapped along the end.
+         */
+        int diagonalSpill;
+        int frostLight;
+        final int[] spillLight = new int[RIM_EDGES.length];
+        int[] diagonalLight;
         float frost, previousFrost;
         /** 1 while the face is out in the weather, 0 on the room side; eased so a new roof fades the frost. */
         float outside, previousOutside;
@@ -179,6 +191,21 @@ final class GlassSurface {
         int edgeStepZ(int index) {
             if (horizontal()) return index < 2 ? 0 : index == 2 ? -1 : 1;
             return index < 2 && !alongX() ? (index == 0 ? -1 : 1) : 0;
+        }
+
+        /** Corner number for the side edge {@code side} (0 left, 1 right) and the end {@code end} (0 bottom, 1 top). */
+        static int corner(int side, int end) {
+            return side + end * 2;
+        }
+
+        static int diagonalIndex(int mode, int side, int end) {
+            return mode * RIM_EDGES.length + corner(side, end);
+        }
+
+        void addDiagonal(int index, int light) {
+            if (diagonalLight == null) diagonalLight = new int[DIAGONAL_FACES * RIM_EDGES.length];
+            diagonalSpill |= 1 << index;
+            diagonalLight[index] = light;
         }
 
         float width() {
