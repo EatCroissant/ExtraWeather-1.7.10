@@ -224,6 +224,11 @@ public class RainFX extends Particle {
     }
 
     @Override
+    protected boolean samplesLightAtRender() {
+        return true;
+    }
+
+    @Override
     public void render(RenderFrame frame, QuadWriter quads) {
         // Thin-line anti-aliasing: never narrower than ~1.5 screen pixels;
         // the extra width is paid for with alpha, so distant rain reads as
@@ -237,9 +242,22 @@ public class RainFX extends Particle {
             width = minHalfWidth;
         }
         fade *= clamp01((distance - NEAR_CAMERA_START) / NEAR_CAMERA_RANGE);
-        if (!beginQuad(quads, fade)) return;
+        float opacity = alpha * fade;
+        if (sprite == null || opacity <= MIN_VISIBLE_ALPHA) return;
+        // A fast drop can cross several light cells per tick. Sample the displayed centre.
+        float t = frame.partialTicks();
+        double px = prevX + (x - prevX) * t;
+        double py = prevY + (y - prevY) * t;
+        double pz = prevZ + (z - prevZ) * t;
+        int packed = lightAt(px, py, pz, 1);
+        // Let warm light through the blue water tint. The lightmap supplies the actual hue.
+        float block = (packed & 0xFFFF) / 240f;
+        float reflection = 0.65f * block * block;
+        quads.lightmap(packed);
+        quads.color(red + (1f - red) * reflection, green + (1f - green) * reflection,
+                blue + (1f - blue) * reflection, opacity);
         // Aligned with the velocity that advances the drop.
-        quads.streak(relX(frame), relY(frame), relZ(frame),
+        quads.streak(px - frame.cameraX(), py - frame.cameraY(), pz - frame.cameraZ(),
                 (float) motionX, (float) motionY, (float) motionZ, width, streakHalfLength, sprite);
     }
 }

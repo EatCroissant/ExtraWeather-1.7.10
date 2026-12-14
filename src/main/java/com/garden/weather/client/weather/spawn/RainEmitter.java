@@ -15,7 +15,6 @@ import cpw.mods.fml.relauncher.SideOnly;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-/** Raindrops, mist among them and ground fog over water. */
 @SideOnly(Side.CLIENT)
 final class RainEmitter implements ColumnEmitter {
 
@@ -40,14 +39,12 @@ final class RainEmitter implements ColumnEmitter {
     private final GroundFogSpacing fogSpacing = new GroundFogSpacing();
     private final ParticleSink sink;
     private final SpawnRandom random;
-    private final CloudMist mist;
 
-    RainEmitter(ParticleEnvironment env, SpawnRandom random, CloudMist mist) {
+    RainEmitter(ParticleEnvironment env, SpawnRandom random) {
         this.env = env;
         this.settings = env.settings();
         this.sink = env.sink();
         this.random = random;
-        this.mist = mist;
     }
 
     @Override
@@ -79,7 +76,6 @@ final class RainEmitter implements ColumnEmitter {
     public void emit(SpawnColumn column) {
         boolean sheltered = column.y < column.surface;
         if (!sheltered) {
-            mist.emit(column);
             spawnGroundFog(column);
         }
         if (!settings.doRainParticles()) return;
@@ -95,7 +91,6 @@ final class RainEmitter implements ColumnEmitter {
         }
     }
 
-    /** Mist over lakes and rivers near the configured height while it rains. */
     private void spawnGroundFog(SpawnColumn column) {
         if (groundFogBroken || !settings.doGroundFogParticles() || !sink.canSpawn(ParticleKind.FOG)
                 || sink.count(ParticleKind.FOG) >= settings.groundFog().density()) {

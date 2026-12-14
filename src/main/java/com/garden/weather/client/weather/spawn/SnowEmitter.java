@@ -11,7 +11,6 @@ import com.garden.weather.particle.snow.SnowFX;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 
-/** Snowflakes and mist among them. */
 @SideOnly(Side.CLIENT)
 final class SnowEmitter implements ColumnEmitter {
 
@@ -23,14 +22,12 @@ final class SnowEmitter implements ColumnEmitter {
     private final WeatherSettings settings;
     private final ParticleSink sink;
     private final SpawnRandom random;
-    private final CloudMist mist;
 
-    SnowEmitter(ParticleEnvironment env, SpawnRandom random, CloudMist mist) {
+    SnowEmitter(ParticleEnvironment env, SpawnRandom random) {
         this.env = env;
         this.settings = env.settings();
         this.sink = env.sink();
         this.random = random;
-        this.mist = mist;
     }
 
     @Override
@@ -60,7 +57,6 @@ final class SnowEmitter implements ColumnEmitter {
 
     @Override
     public void emit(SpawnColumn column) {
-        mist.emit(column);
         if (!settings.doSnowParticles()) return;
         int flakes = random.rolls(SpawnRandom.share(settings.snow().density()) * RATE * column.humidity);
         for (int i = 0; i < flakes && sink.canSpawn(ParticleKind.SNOW); i++) {

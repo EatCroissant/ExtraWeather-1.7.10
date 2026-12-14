@@ -42,7 +42,7 @@ public final class WeatherSettings {
     private static final boolean DEFAULT_DO_SNOW_PARTICLES = true;
     private static final boolean DEFAULT_DO_SAND_PARTICLES = true;
     private static final boolean DEFAULT_DO_SHRUB_PARTICLES = true;
-    private static final boolean DEFAULT_DO_FOG_PARTICLES = false;
+    private static final boolean DEFAULT_DO_SCENE_FOG = true;
     private static final boolean DEFAULT_DO_GROUND_FOG_PARTICLES = true;
     private static final boolean DEFAULT_DO_RAIN_SOUNDS = true;
     private static final boolean DEFAULT_DO_SNOW_SOUNDS = true;
@@ -85,7 +85,7 @@ public final class WeatherSettings {
     boolean doSnowParticles = DEFAULT_DO_SNOW_PARTICLES;
     boolean doSandParticles = DEFAULT_DO_SAND_PARTICLES;
     boolean doShrubParticles = DEFAULT_DO_SHRUB_PARTICLES;
-    boolean doFogParticles = DEFAULT_DO_FOG_PARTICLES;
+    boolean doSceneFog = DEFAULT_DO_SCENE_FOG;
     boolean doGroundFogParticles = DEFAULT_DO_GROUND_FOG_PARTICLES;
     boolean doRainSounds = DEFAULT_DO_RAIN_SOUNDS;
     boolean doSnowSounds = DEFAULT_DO_SNOW_SOUNDS;
@@ -179,8 +179,8 @@ public final class WeatherSettings {
         return doShrubParticles;
     }
 
-    public boolean doFogParticles() {
-        return doFogParticles;
+    public boolean doSceneFog() {
+        return doSceneFog;
     }
 
     public boolean doGroundFogParticles() {
@@ -223,7 +223,7 @@ public final class WeatherSettings {
         doSnowParticles = cfg.get(c, "doSnowParticles", doSnowParticles).getBoolean();
         doSandParticles = cfg.get(c, "doSandParticles", doSandParticles).getBoolean();
         doShrubParticles = cfg.get(c, "doShrubParticles", doShrubParticles).getBoolean();
-        doFogParticles = cfg.get(c, "doFogParticles", doFogParticles).getBoolean();
+        doSceneFog = cfg.get(c, "doSceneFog", doSceneFog).getBoolean();
         doGroundFogParticles = cfg.get(c, "doGroundFogParticles", doGroundFogParticles).getBoolean();
         doRainSounds = cfg.get(c, "doRainSounds", doRainSounds).getBoolean();
         doSnowSounds = cfg.get(c, "doSnowSounds", doSnowSounds).getBoolean();
@@ -254,7 +254,7 @@ public final class WeatherSettings {
         cfg.get(c, "doSnowParticles", doSnowParticles).set(doSnowParticles);
         cfg.get(c, "doSandParticles", doSandParticles).set(doSandParticles);
         cfg.get(c, "doShrubParticles", doShrubParticles).set(doShrubParticles);
-        cfg.get(c, "doFogParticles", doFogParticles).set(doFogParticles);
+        cfg.get(c, "doSceneFog", doSceneFog).set(doSceneFog);
         cfg.get(c, "doGroundFogParticles", doGroundFogParticles).set(doGroundFogParticles);
         cfg.get(c, "doRainSounds", doRainSounds).set(doRainSounds);
         cfg.get(c, "doSnowSounds", doSnowSounds).set(doSnowSounds);

@@ -48,8 +48,9 @@ client/
                       ParticleTickBarrier (ожидание шага в начале клиентского тика)
     spawn/            PrecipitationSampler выбирает колонки и по климату отдаёт их
                       ColumnEmitter: RainEmitter, SnowEmitter, OpenSandEmitter;
-                      CloudMist — туман среди дождя/снега; SandEmitter — пустынная буря
-    fog/              SandstormState (считается раз в тик) + SandstormFog (только читает)
+                      SandEmitter — пустынная буря
+    fog/              WeatherFog — дымка дождя и снега, совместимость с Dynamic Surroundings
+                      SandstormState (считается раз в тик) + SandstormFog (только читает)
   world/            знание о мире
     ChunkPresence     какие чанки пришли от сервера (без чтения их содержимого)
     WorldReadiness    мир готов: чанк под камерой есть + SETTLE_TICKS тиков

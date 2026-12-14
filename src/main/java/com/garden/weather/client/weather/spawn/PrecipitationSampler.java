@@ -59,7 +59,6 @@ public final class PrecipitationSampler implements WeatherSubsystem {
     private final WindVector windSample = new WindVector();
     private final BiomeTraits traits;
     private final SpawnRandom random;
-    private final CloudMist mist;
     private final Map<PrecipitationType, ColumnEmitter> emitters =
             new EnumMap<PrecipitationType, ColumnEmitter>(PrecipitationType.class);
     private final Map<PrecipitationType, Boolean> active =
@@ -82,9 +81,8 @@ public final class PrecipitationSampler implements WeatherSubsystem {
         this.wind = env.wind();
         this.traits = traits;
         this.random = new SpawnRandom();
-        this.mist = new CloudMist(env, random);
-        register(new RainEmitter(env, random, mist));
-        register(new SnowEmitter(env, random, mist));
+        register(new RainEmitter(env, random));
+        register(new SnowEmitter(env, random));
         register(new OpenSandEmitter(env, random));
     }
 
@@ -103,7 +101,6 @@ public final class PrecipitationSampler implements WeatherSubsystem {
         Entity camera = ctx.view();
         double moved = trackMovement(camera);
         if (!world.isRaining() && !settings.alwaysRaining()) return;
-        mist.beginTick(ctx);
         for (ColumnEmitter emitter : emitters.values()) active.put(emitter.type(), emitter.isActive(ctx));
 
         int density = density(world);

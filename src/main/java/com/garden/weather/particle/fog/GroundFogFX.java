@@ -52,9 +52,16 @@ public class GroundFogFX extends Particle {
         return ParticleKind.FOG;
     }
 
+    protected final float groundVisibility(RenderFrame frame) {
+        double dy = Math.abs(relY(frame));
+        double dx = relX(frame), dz = relZ(frame);
+        double slope = dy / Math.sqrt(1.0 + dx * dx + dz * dz);
+        return (float) Math.max(0.0, 1.0 - Math.max(dy / 8.0, slope * 2.5));
+    }
+
     @Override
     public void render(RenderFrame frame, QuadWriter quads) {
-        if (!beginQuad(quads, 1.0f)) return;
+        if (!beginQuad(quads, groundVisibility(frame))) return;
         quads.flat(relX(frame), relY(frame), relZ(frame), scale, scale, age * ROLL_PER_TICK, sprite);
     }
 }

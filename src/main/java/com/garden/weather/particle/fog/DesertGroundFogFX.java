@@ -83,7 +83,7 @@ public final class DesertGroundFogFX extends GroundFogFX {
     @Override
     public void render(RenderFrame frame, QuadWriter quads) {
         float t = distanceFactor(frame, NEAR, Math.max(MIN_FAR, settings.particleRadius() * FAR_RADII));
-        if (!beginQuad(quads, lerp(NEAR_SHADE, FAR_SHADE, t), lerp(NEAR_ALPHA, FAR_ALPHA, t))) return;
+        if (!beginQuad(quads, lerp(NEAR_SHADE, FAR_SHADE, t), groundVisibility(frame) * lerp(NEAR_ALPHA, FAR_ALPHA, t))) return;
         quads.flat(relX(frame), relY(frame), relZ(frame), scale, scale, age * ROLL_PER_TICK, sprite);
     }
 

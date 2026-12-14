@@ -45,7 +45,7 @@ public abstract class Particle {
     private static final int LIGHT_REFRESH_TICKS = 10;
     private static final int NO_LIGHT_BLOCK = Integer.MIN_VALUE;
     /** Below this alpha nothing is drawn. */
-    private static final float MIN_VISIBLE_ALPHA = 0.004f;
+    protected static final float MIN_VISIBLE_ALPHA = 0.004f;
     /** Fading particles further than the radius plus this margin are removed at once. */
     private static final double CULL_MARGIN = 4.0;
     /** Soft edge of the weather cylinder: fading starts at this share of the radius. */
@@ -76,6 +76,7 @@ public abstract class Particle {
 
     private final float spawnTemperature;
     private int lightmap = ParticleEnvironment.OPEN_SKY_LIGHTMAP;
+    private int lightAge = -1;
     private int lightBlockX = NO_LIGHT_BLOCK;
     private int lightBlockY;
     private int lightBlockZ;
@@ -154,7 +155,7 @@ public abstract class Particle {
             fadingOut = true;
         }
         checkRange();
-        if (!dead) sampleLight();
+        if (!dead && !samplesLightAtRender()) sampleLight();
     }
 
     /** Stores the previous position and ages the particle; false once it expired. */
@@ -183,18 +184,28 @@ public abstract class Particle {
         return true;
     }
 
+    protected boolean samplesLightAtRender() {
+        return false;
+    }
+
     protected final void sampleLight() {
-        int bx = floor(x);
-        int by = floor(y + LIGHT_PROBE_LIFT);
-        int bz = floor(z);
+        lightAt(x, y + LIGHT_PROBE_LIFT, z, LIGHT_REFRESH_TICKS);
+    }
+
+    protected final int lightAt(double px, double py, double pz, int refreshTicks) {
+        int bx = floor(px);
+        int by = floor(py);
+        int bz = floor(pz);
         if (bx == lightBlockX && by == lightBlockY && bz == lightBlockZ
-                && age % LIGHT_REFRESH_TICKS != 0) {
-            return;
+                && age - lightAge < refreshTicks) {
+            return lightmap;
         }
+        lightAge = age;
         lightBlockX = bx;
         lightBlockY = by;
         lightBlockZ = bz;
         lightmap = env.lightmap(bx, by, bz);
+        return lightmap;
     }
 
     /** Weather can cross biome borders; only particles bound to their source biome fade. */

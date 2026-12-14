@@ -2,7 +2,6 @@ package com.garden.weather.client.weather.glass;
 
 import com.garden.weather.client.weather.TickContext;
 import com.garden.weather.client.weather.WeatherSubsystem;
-import com.garden.weather.client.weather.WindDrivenRain;
 import com.garden.weather.client.wind.WindField;
 import com.garden.weather.client.wind.WindVector;
 import com.garden.weather.client.world.ChunkGeometry;
@@ -145,7 +144,6 @@ public final class GlassWeather implements WeatherSubsystem {
     private final WeatherSettings settings;
     private final WindField wind;
     private final WindVector airflow = new WindVector();
-    private final WindVector rainDrift = new WindVector();
     private final Random random = new Random();
     private final Map<Long, GlassSurface> glass = new HashMap<>();
     private final Map<Long, GlassSurface> rimGeometry = new HashMap<>();
@@ -890,7 +888,7 @@ public final class GlassWeather implements WeatherSubsystem {
                         && random.nextFloat() < rainDensity * (sideChance + BASE_SIDE_RAIN_CHANCE) * face.width()) {
                     float u = point(face.minU, face.maxU, random);
                     float v = point(face.minV, face.maxV, random);
-                    if (face.exposed || rainReaches(surface, face, u, v)) {
+                    if (face.exposed || nearRain(surface, face)) {
                         drops.add(new Drop(surface, face, u, v, DROP_WAIT_MIN + random.nextInt(DROP_WAIT_SPREAD), random));
                     }
                 }
@@ -936,18 +934,17 @@ public final class GlassWeather implements WeatherSubsystem {
         }
     }
 
-    private boolean rainReaches(GlassSurface surface, GlassSurface.Face face, float u, float v) {
-        double gravity = settings.rain().gravity();
-        if (gravity <= 0.0) return false;
-        float clearance = RIM_CLEARANCE + (surface.shape == 0 ? 0f : GlassSurface.HALF_PANE);
-        double x = face.x(surface, u, clearance);
-        double y = face.y(surface, v, clearance);
-        double z = face.z(surface, u, v, clearance);
-        wind.sample(x, z, WindDrivenRain.windStrength(settings, world.isThundering()), rainDrift);
-        if (rainDrift.x() * face.side.offsetX + rainDrift.z() * face.side.offsetZ >= 0f) return false;
-        double heightFactor = settings.yLevelWindAdjustment() ? WindField.heightFactor(y) : 1.0;
-        return WindDrivenRain.reachesSky(world, climateView, x, y, z,
-                rainDrift.x() * heightFactor / gravity, rainDrift.z() * heightFactor / gravity);
+    /** One sheltered air cell is allowed between the window and open rain. */
+    private boolean nearRain(GlassSurface surface, GlassSurface.Face face) {
+        int dx = face.side.offsetX, dz = face.side.offsetZ;
+        int x = surface.x + dx, y = surface.y, z = surface.z + dz;
+        int outerX = x + dx, outerZ = z + dz;
+        if (!chunks.hasColumn(outerX, outerZ) || !world.isAirBlock(x, y, z)
+                || !world.isAirBlock(outerX, y, outerZ)
+                || world.getPrecipitationHeight(outerX, outerZ) > y) return false;
+        net.minecraft.world.EnumSkyBlock sky = net.minecraft.world.EnumSkyBlock.Sky;
+        return world.getSavedLightValue(sky, outerX, y, outerZ) > world.getSavedLightValue(sky, x, y, z)
+                && localPrecipitation(outerX, outerZ) == PrecipitationType.RAIN;
     }
 
     /** Sparse drops on the rain-exposed sides of an opaque block; overhangs feed their drip edge. */
