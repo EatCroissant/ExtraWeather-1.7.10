@@ -7,6 +7,8 @@ import com.garden.modoptions.IntegerOption;
 import com.garden.modoptions.ModOptionsStyle;
 import com.garden.modoptions.OptionRegistry;
 import com.garden.modoptions.OptionScope;
+import com.garden.weather.config.WeatherSettings.GroundFog.Lowlands;
+import net.minecraft.client.resources.I18n;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -59,6 +61,12 @@ public final class ModOptionsBinding {
             s.glass().ornament = v;
             glassChanged.run();
         });
+        bool("general.doGroundFogParticles", s.doGroundFogParticles, v -> s.doGroundFogParticles = v);
+        lowlands();
+        integer("groundfog.upperHeight", s.groundFog().upperHeight, new IntRange(6, 48, 2),
+                v -> s.groundFog().upperHeight = v);
+        integer("groundfog.upperDensity", s.groundFog().upperDensity, PERCENT, v -> s.groundFog().upperDensity = v);
+        bool("groundfog.distant", s.groundFog().distant, v -> s.groundFog().distant = v);
         integer("groundfog.density", s.groundFog().density, FOG_PERCENT, v -> s.groundFog().density = v);
         integer("fog.density", s.fog().density, PERCENT, v -> s.fog().density = v);
         decimal("groundfog.size", s.groundFog().size, FOG_SIZE, v -> s.groundFog().size = v);
@@ -82,6 +90,21 @@ public final class ModOptionsBinding {
             ModOptionsStyle.compactLayout = v;
         });
         ModOptionsStyle.compactLayout = s.compactOptions;
+    }
+
+    private void lowlands() {
+        String key = "groundfog.lowlands";
+        class Label {
+            final Lowlands mode;
+            Label(Lowlands mode) { this.mode = mode; }
+            public String toString() { return I18n.format(LANG_PREFIX + key + "." + mode.name()); }
+        }
+        Label[] modes = new Label[Lowlands.values().length];
+        for (Lowlands mode : Lowlands.values()) modes[mode.ordinal()] = new Label(mode);
+        final EnumOption<?>[] option = new EnumOption<?>[1];
+        option[0] = new EnumOption<Label>(key, LANG_PREFIX + key, modes, s.groundFog().lowlands.ordinal(),
+                OptionScope.CLIENT, () -> changed(v -> s.groundFog().lowlands = v, ((Label) option[0].get()).mode));
+        OptionRegistry.register(GROUP, option[0]);
     }
 
     private void glassOpacity() {

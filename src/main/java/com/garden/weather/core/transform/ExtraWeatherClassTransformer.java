@@ -95,7 +95,7 @@ public class ExtraWeatherClassTransformer implements IClassTransformer {
         try {
             ClassReader reader = new ClassReader(bytes);
             ClassWriter writer = new ClassWriter(reader, 0);
-            WeatherHookVisitor visitor = new WeatherHookVisitor(writer);
+            WeatherHookVisitor visitor = new WeatherHookVisitor(writer, "blt".equals(reader.getClassName()));
             reader.accept(visitor, 0);
 
             if (visitor.renderRainPatched) {
@@ -155,8 +155,11 @@ public class ExtraWeatherClassTransformer implements IClassTransformer {
         String renderRainMethod;
         String addRainParticlesMethod;
 
-        WeatherHookVisitor(ClassVisitor cv) {
+        private final boolean obfuscated;
+
+        WeatherHookVisitor(ClassVisitor cv, boolean obfuscated) {
             super(Opcodes.ASM5, cv);
+            this.obfuscated = obfuscated;
         }
 
         @Override
@@ -165,7 +168,7 @@ public class ExtraWeatherClassTransformer implements IClassTransformer {
             MethodVisitor mv = super.visitMethod(access, mName, mDesc, signature, exceptions);
 
             boolean isRenderRain = "renderRainSnow".equals(mName)
-                    || "func_78474_d".equals(mName);
+                    || "func_78474_d".equals(mName) || (obfuscated && "e".equals(mName));
             if (isRenderRain && "(F)V".equals(mDesc) && !renderRainPatched) {
                 renderRainPatched = true;
                 renderRainMethod = mName;
@@ -173,7 +176,7 @@ public class ExtraWeatherClassTransformer implements IClassTransformer {
             }
 
             boolean isAddRainParticles = "addRainParticles".equals(mName)
-                    || "func_78484_h".equals(mName);
+                    || "func_78484_h".equals(mName) || (obfuscated && "l".equals(mName));
             if (isAddRainParticles && "()V".equals(mDesc) && !addRainParticlesPatched) {
                 addRainParticlesPatched = true;
                 addRainParticlesMethod = mName;

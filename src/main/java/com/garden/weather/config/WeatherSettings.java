@@ -685,6 +685,20 @@ public final class WeatherSettings {
 
     /** [groundfog] section. */
     public static final class GroundFog {
+        public enum Lowlands { OFF, MIST, POOLS }
+
+        Lowlands lowlands = Lowlands.MIST;
+        int upperHeight = 18;
+        int upperDensity = 45;
+        boolean distant = true;
+
+        public int upperHeight() { return upperHeight; }
+        public int upperDensity() { return upperDensity; }
+        public boolean distant() { return distant; }
+
+        public Lowlands lowlands() {
+            return lowlands;
+        }
 
         private static final int DEFAULT_DENSITY = 20;
         private static final int DEFAULT_SPAWN_HEIGHT = 64;
@@ -708,6 +722,14 @@ public final class WeatherSettings {
 
         void load(Configuration cfg) {
             String c = "groundfog";
+            try {
+                lowlands = Lowlands.valueOf(cfg.get(c, "lowlands", lowlands.name(), "OFF, MIST, POOLS").getString());
+            } catch (IllegalArgumentException ignored) {
+                lowlands = Lowlands.MIST;
+            }
+            upperHeight = clamp(cfg.get(c, "upperHeight", upperHeight).getInt(), 6, 48);
+            upperDensity = clamp(cfg.get(c, "upperDensity", upperDensity).getInt(), 0, 100);
+            distant = cfg.get(c, "distant", distant).getBoolean();
             density = cfg.get(c, "density", density).getInt();
             spawnHeight = cfg.get(c, "spawnHeight", spawnHeight).getInt();
             size = cfg.get(c, "size", size).getDouble();
@@ -715,6 +737,10 @@ public final class WeatherSettings {
 
         void save(Configuration cfg) {
             String c = "groundfog";
+            cfg.get(c, "lowlands", lowlands.name()).set(lowlands.name());
+            cfg.get(c, "upperHeight", upperHeight).set(upperHeight);
+            cfg.get(c, "upperDensity", upperDensity).set(upperDensity);
+            cfg.get(c, "distant", distant).set(distant);
             cfg.get(c, "density", density).set(density);
             cfg.get(c, "spawnHeight", spawnHeight).set(spawnHeight);
             cfg.get(c, "size", size).set(size);

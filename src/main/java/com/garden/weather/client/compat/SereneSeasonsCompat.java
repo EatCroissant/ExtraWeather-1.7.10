@@ -46,6 +46,19 @@ public final class SereneSeasonsCompat {
         return loaded;
     }
 
+    public String seasonName(WorldClient world) {
+        return loaded && isWeatherReady(world) ? SeasonApi.name(world) : "";
+    }
+
+    // Load the optional API only when the mod is present.
+    private static final class SeasonApi {
+        static String name(WorldClient world) {
+            sereneseasons.api.season.ISeasonState state =
+                    sereneseasons.api.season.SeasonHelper.getSeasonState(world);
+            return state == null ? "" : state.getSeason().name();
+        }
+    }
+
     public boolean isWeatherReady(WorldClient world) {
         return !loaded
                 || world != null && synchronizedWorld == world

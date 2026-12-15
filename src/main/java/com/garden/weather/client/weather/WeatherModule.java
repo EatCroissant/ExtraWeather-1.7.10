@@ -14,6 +14,7 @@ import com.garden.weather.client.events.WeatherHooks;
 import com.garden.weather.client.render.DynamicAtlas;
 import com.garden.weather.client.weather.fog.SandstormFog;
 import com.garden.weather.client.weather.fog.WeatherFog;
+import com.garden.weather.client.weather.fog.LowlandFog;
 import com.garden.weather.client.weather.fog.SandstormState;
 import com.garden.weather.client.weather.glass.GlassWeather;
 import com.garden.weather.client.weather.glass.GlassWeatherRenderer;
@@ -74,6 +75,7 @@ public final class WeatherModule {
     private final ParticleEnvironment env;
     private final SandstormState sandstorm;
     private final WeatherFog fog;
+    private final LowlandFog lowlands;
     private final GlassWeather glass;
     private final GlassWeatherRenderer glassRenderer;
     private final RainSounds rainSounds;
@@ -97,6 +99,7 @@ public final class WeatherModule {
                 new ParticleEnvironment.Services(settings, reach, camera, wind, sprites, traces));
         this.sandstorm = new SandstormState(snapshot, settings);
         this.fog = new WeatherFog(snapshot, settings, sandstorm);
+        this.lowlands = new LowlandFog(snapshot, settings, stages, seasons);
         this.glass = new GlassWeather(presence, snapshot, traits, settings, wind);
         this.glassRenderer = new GlassWeatherRenderer(glass, sprites.snowFlakes(), settings, stages);
         this.rainSounds = new RainSounds(snapshot, traits, settings, glass);
@@ -114,6 +117,8 @@ public final class WeatherModule {
         MinecraftForge.EVENT_BUS.register(presence);
         FMLCommonHandler.instance().bus().register(stages);
         ParticleRenderer particleRenderer = new ParticleRenderer(particles, profiler.render, stages);
+        stages.add(lowlands);
+        MinecraftForge.EVENT_BUS.register(lowlands);
         stages.add(particleRenderer);
         stages.add(glassRenderer);
         MinecraftForge.EVENT_BUS.register(particleRenderer);
@@ -139,6 +144,7 @@ public final class WeatherModule {
         list.add(new SandEmitter(env, traits));
         list.add(sandstorm);
         list.add(fog);
+        list.add(lowlands);
         list.add(glass);
         list.add(rainSounds);
         list.add(new TraceFlushing(traces));
